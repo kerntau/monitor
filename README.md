@@ -1,184 +1,62 @@
 <div align="center">
 
-# 字景 · Glyphscape
+# Glass Monitor
 
-面向 [Monitor](https://github.com/monitor-probe/monitor) 探针的字符场景公开状态页主题 —— 页首可随心切换**锦鲤池塘**与**幽灵鬼域**，联动明暗配色、点阵地球仪、三网延迟色块与双币种成本折算。
+为 Komari 和 Monitor 提供公开状态页。按地区筛选节点，查看实时网速、延迟和月均支出。
 
-[![Release](https://img.shields.io/github/v/release/Ethan2258/monitor-theme-Glyphscape?style=flat-square&color=c8623f)](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest)
-[![License](https://img.shields.io/github/license/Ethan2258/monitor-theme-Glyphscape?style=flat-square&color=5f8a52)](LICENSE)
-[![Monitor](https://img.shields.io/badge/Monitor-%E6%8E%A2%E9%92%88%E4%B8%BB%E9%A2%98-2f5a92?style=flat-square)](https://github.com/monitor-probe/monitor)
-[![Size](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E5%8C%85-~0.69%20MiB-6d6861?style=flat-square)](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest)
+[![最新版本](https://img.shields.io/github/v/release/kerntau/monitor?style=flat-square)](https://github.com/kerntau/monitor/releases/latest)
+[![构建检查](https://github.com/kerntau/monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/kerntau/monitor/actions/workflows/ci.yml)
+[![许可](https://img.shields.io/badge/License-MIT-5f8a52?style=flat-square)](LICENSE)
 
-[快速安装](#快速安装) · [界面预览](#界面预览) · [核心亮点](#核心亮点) · [交互与快捷键](#交互与快捷键) · [三网延迟配置](#三网延迟配置) · [主题设置](#主题设置) · [反代与开发](#路由与反代说明)
+[安装主题](#安装主题) · [主题设置](#主题设置) · [本地开发](#本地开发) · [许可与致谢](#许可与致谢)
 
 </div>
 
-![字景 · Glyphscape 主题封面](screenshots/cover.png)
+## 安装主题
 
-> [!NOTE]
-> 本主题原名「墨池 · Inkpond」，主题标识 `inkpond` 保持不变。已安装旧版的站点直接在 Monitor 面板点击更新即可无缝升级，原有设置不受影响。
+两个平台使用不同的安装包。上传前请核对文件名，保留压缩包原样。
 
----
+| 使用的平台 | 安装包 | 获取方式 |
+| --- | --- | --- |
+| Komari | `glass-theme.zip` | [下载最新发布包](https://github.com/kerntau/monitor/releases/latest/download/glass-theme.zip)，在 Komari 后台导入主题，启用 **Glass Monitor**。 |
+| Monitor | `theme.tar.gz` | 按下方步骤从源码构建，在 Monitor 后台的主题页上传并启用。 |
 
-## 快速安装
+GitHub 自动生成的 `Source code` 压缩包只包含源码。若要自行打包，请使用 Node.js 24，在仓库根目录执行以下命令。
 
-### 方式一：从 GitHub 一键安装与更新（推荐，Monitor `1.3.2+`）
-
-进入 Monitor 后台 **主题** 页，填入下方仓库地址并点击 **从 GitHub 安装**；后续发布新版本时可直接在主题卡片上一键更新：
-
-```text
-https://github.com/Ethan2258/monitor-theme-Glyphscape
+```sh
+npm ci
+npm run build
+node scripts/pack.mjs
 ```
 
-### 方式二：手动上传安装包
-
-前往 [Releases](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest) 下载 `theme.tar.gz`（**不要**下载 `Source code` 压缩包），在 Monitor 后台 **主题** 页上传即可完成安装。
-
----
-
-## 界面预览
-
-### 双字符场景对比
-
-| | 锦鲤池塘（`pond`） | 幽灵鬼域（`wraith`） |
-|---|---|---|
-| **互动彩蛋** | 字符锦鲤在页首游弋，点击空白水面可撒鱼食吸引鱼群 | 字符幽灵在坟地上空飘荡，鼠标悬停时围拢、点击即惊散 |
-| **浅色主题** | 暖纸 | 雾白灰绿阴天 |
-| **深色主题** | 暖墨 | 无月长夜 |
-| **字符引擎** | [ascii-pond](https://github.com/stqfdyr/ascii-pond) | [ascii-ghost](https://github.com/Ethan2258/ascii-ghost) |
-
-### 页面截图
-
-| 锦鲤池塘 · 暖纸（浅色） | 幽灵鬼域 · 阴天（浅色） |
-|---|---|
-| ![锦鲤池塘浅色](screenshots/scene-pond.png) | ![幽灵鬼域浅色](screenshots/scene-wraith.png) |
-| **幽灵鬼域 · 长夜（深色）** | **节点详情与资源监控** |
-| ![幽灵鬼域深色](screenshots/scene-wraith-dark.png) | ![节点详情与资源监控](screenshots/node-detail.png) |
-| **卡片三网延迟与多维筛选** | **多线延迟图表（削峰与区间缩放）** |
-| ![卡片三网延迟与多维筛选](screenshots/latency.png) | ![多线延迟图表](screenshots/latency-chart.png) |
-
----
-
-## 核心亮点
-
-- **双字符场景与零闪烁联动配色**：锦鲤池塘配暖纸/暖墨，幽灵鬼域配灰绿阴天/无月长夜，访客可在页头随时切换或收起。字符自动避让文字与卡片，滚离视野或切到后台自动停帧省电；切换场景、明暗或进出详情页全程平滑无闪烁，标签页与顶栏图标随场景自动联动。
-- **点阵地球仪与地区胶囊筛选**：细密墨点勾勒全球陆地，彩色脉动珠子标记节点所在国家/地区，支持拖拽惯性旋转与静止自动休眠；点击珠子或地区标签即可按地区筛选，列表栏同步呈现带国旗的可关闭筛选胶囊。
-- **三网延迟色块与多线图表**：卡片底部、列表视图与详情页同步展示电信/联通/移动的当前延迟、丢包率与绿/黄/红时段色块条（按偏离常态分深浅，划过逐格查看毫秒值平滑不闪烁）；详情页内置支持**削峰**、**拖拽区间缩放**与单探测点显隐的多线延迟曲线。
-- **双币种成本折算与计费周期对齐**：总览自动统计月均支出与剩余价值（支持人民币 / 美元主副双币展示与跨币种价格排序，每日自动同步多源公开汇率，亦可一键关闭外网请求）；完整遵循双向 / 单向 / 取大 `traffic_mode` 与 `1000 MB` / `1024 MiB` 计费制，并在详情页展示**每月流量重置日与剩余天数**。
-- **卡片 / 列表双视图与高效检索**：支持分组标签、状态筛选（离线 / 流量预警 / 即将到期 / 不公开）、实时关键词检索、10 种排序及**列表视图点击列头快捷排序**；1280px 宽表格完整展示免横滚，卡片与列表切换顺滑自然。
-- **约 `0.69 MiB` 零图表库依赖与瞬时切页**：详情页采用零依赖自绘 SVG 图表（在线率条、CPU 峰值带、内存与 Swap、实时网速、硬盘、TCP/UDP 与进程数），支持意图预取与共享历史缓存，二次切入近零骨架直出；点击「后台」原地平滑衔接管理端。
-
----
-
-## 交互与快捷键
-
-| 操作 / 快捷键 | 效果 |
-|---|---|
-| `/` | 任意位置快速聚焦搜索框 |
-| `Esc` | 清空并退出搜索框，或关闭已打开的下拉菜单 |
-| 点击卡片 / 表格 / 详情「延迟」区 | 直达该节点详情页「网络延迟」图表 |
-| 点击列表视图列头 | 按当前列升/降序排列；再次点击恢复默认排序 |
-| 点击地球仪珠子或地区标签 | 按国家/地区筛选节点；点击列表栏地区胶囊一键清除 |
-| 点击池塘空白水面 / 悬停并点击鬼域 | 锦鲤池塘撒鱼食引鱼；幽灵鬼域悬停聚拢、点击惊散 |
-| 聚焦详情图表后按 `←` `→` | 键盘逐点移动时间游标，支持读屏播报 |
-
----
-
-## 三网延迟配置
-
-主题默认开启「显示三网延迟」；当 Monitor 后台尚未添加延迟探测任务时，卡片底部的延迟区会自动隐藏。按以下四步配置即可展示三网色块条与详情延迟曲线：
-
-1. **获取三网探测目标**：前往 [Zstatic CDN 节点查询（zstaticcdn.com）](https://www.zstaticcdn.com/) 按省份或城市挑选国内电信、联通、移动 TCP 测速地址（省级节点带 `:80`，市级节点带 `:443`，复制后即可直接填入；也可使用任意自建或公开 `主机:端口`）。
-2. **在 Monitor 后台创建监控**：打开后台 **延迟** → **添加监控**，分别为电信、联通、移动新建任务（建议勾选全部节点与「新节点自动加入」，默认 60 秒间隔）。以北京三网为例：
-
-   | 监控名称 | 目标地址（示例，可按需替换为其他省市） |
-   |---|---|
-   | `北京电信` | `bj-ct-v4.ip.zstaticcdn.com:80` |
-   | `北京联通` | `bj-cu-v4.ip.zstaticcdn.com:80` |
-   | `北京移动` | `bj-cm-v4.ip.zstaticcdn.com:80` |
-
-3. **自动匹配与自定义顺序**：任务名称包含 `电信`、`联通`、`移动`（或 `CT` / `CU` / `CM`）时，主题会自动识别并按 **电信 → 联通 → 移动** 展示；如需自定义顺序或指定其他探测点，可在主题设置「显示的探测点」中用逗号分隔填写名称。
-4. **等待首批数据上报**：保存后等待约 1 分钟各节点上报首批样本，刷新首页即可在卡片底部、列表视图与详情页看到彩色色块条、实时延迟与丢包率。
-
-> [!TIP]
-> 第三方公开探测地址可能随服务商调整发生变动，实际可用节点请以 [zstaticcdn.com](https://www.zstaticcdn.com/) 最新列表为准。
-
----
+以上命令生成 Monitor 使用的 `theme.tar.gz` 和校验文件 `theme.tar.gz.sha256`。如需自行构建 Komari 版本，安装依赖后执行 `npm run pack`，生成 `glass-theme.zip`。
 
 ## 主题设置
 
-在 Monitor 后台主题卡片的 **设置** 中修改，保存后刷新公开页即刻生效（设置项公开可读，仅控制展示，不影响节点权限）。
+主题标识为 `glass`。Komari 和 Monitor 的设置分别定义在 [komari-theme.json](komari-theme.json) 和 [theme.json](theme.json)。
 
-### 基础与版式
+| 功能 | 使用方法 |
+| --- | --- |
+| 总览与地区 | 查看在线数量、网速、流量和最近到期的节点。点击地球仪或地区标签筛选，点击筛选标签取消。 |
+| 节点列表 | 在工具栏搜索、排序或切换卡片和列表。进入节点详情后可查看资源曲线和网络延迟。 |
+| 三网延迟 | 先在后台配置延迟探测任务。主题优先匹配电信、联通、移动，未匹配时取前三个。也可在“显示的探测点”中按顺序填写任务名，用英文逗号分隔。时间范围可选 1、6 或 24 小时。 |
+| 价格与汇率 | 设置人民币或美元为主要货币，查看月均支出与剩余价值。开启实时汇率会由浏览器请求外部汇率服务，关闭后使用内置参考汇率。 |
+| 明暗外观 | 默认跟随系统。点击页首按钮切换浅色或深色，浏览器会记住选择。 |
+| 公告与页脚 | 在主题设置中填写文字，留空即可隐藏。 |
 
-| 设置项 | 默认值 | 说明 |
-|---|---|---|
-| 公告 | 空 | 显示在首页顶部，纯文本，留空不显示 |
-| 显示总览 | 开 | 页首在线数、实时网速、今日流量、支出与最近到期概览 |
-| 显示地球仪 | 开 | 页首点阵地球仪与地区筛选标签 |
-| 显示搜索与排序 | 开 | 节点列表栏右侧的搜索框与排序选择器 |
-| 默认配色 | 跟随系统 | 可选「跟随系统 / 浅色（暖纸 · 阴天）/ 深色（暖墨 · 长夜）」，访客自选优先 |
-| 页脚文字 | 空 | 显示在页面底部，留空不显示 |
-
-### 价格与汇率
-
-| 设置项 | 默认值 | 说明 |
-|---|---|---|
-| 显示价格 | 开 | 卡片与详情页的续费价格、计费周期与剩余价值 |
-| 显示月均支出 | 开 | 总览区的月均支出与剩余价值合计 |
-| 主要货币 | 人民币 | 合计与折算主币种（人民币 / 美元），另一币种并行显示 |
-| 实时汇率 | 开 | 浏览器每日从 Cloudflare、jsDelivr、欧洲央行取最新汇率；关闭则用内置汇率且零外网请求 |
-
-### 三网延迟
-
-| 设置项 | 默认值 | 说明 |
-|---|---|---|
-| 显示三网延迟 | 开 | 卡片底部、列表视图与详情页显示延迟色块（绿 `<100 ms`、黄 `100–250 ms`、红 `≥250 ms` 或超时）与丢包率 |
-| 显示的探测点 | 空 | 逗号分隔的探测任务名称（如 `电信,联通,移动`）；留空自动选三网，无三网时取前三个 |
-| 色块时间范围 | 最近 1 小时 | 卡片色块条覆盖窗口：最近 `1` / `6` / `24` 小时 |
-
-### 背景场景
-
-| 设置项 | 默认值 | 说明 |
-|---|---|---|
-| 显示背景场景 | 开 | 关闭后隐藏页首字符场景；开启时访客可在页头切换「锦鲤 / 幽灵 / 收起」 |
-| 默认场景 | 锦鲤池塘 | 可选「锦鲤池塘 / 幽灵鬼域」，各自联动明暗配色，访客自选优先 |
-| 允许投喂 | 开 | 仅对锦鲤池塘生效，允许点击空白水面撒鱼食 |
-| 锦鲤数量 | 按窗口大小 | 仅对锦鲤池塘生效：按窗口大小 / 少 / 多 |
-
----
-
-## 路由与反代说明
-
-`/` 为节点列表页，`/node/{id}` 为节点详情页。若 Monitor 前置了按路径白名单放行的反向代理或 WAF，除 `/` 与 `/assets/` 外，还需放行：
-
-- `/node/`
-- `/flags/`
-- `/favicon.svg`
-- `/apple-touch-icon.png`
-- `/boot.js`
-
----
+如果首页能打开却没有数据，请检查反向代理是否把 `/api/` 转到对应后端，并支持 WebSocket。直接访问 `/node/{id}` 时，服务器也需能返回主题入口页。静态资源使用 `/assets/`、`/flags/` 和 `/boot.js` 等根路径。
 
 ## 本地开发
 
-```bash
-npm ci
-npm run demo                                        # 本地演示：内置 30 个模拟节点，无需后端 hub
-MONITOR_HUB=https://hub.example.com npm run dev     # 连接公开状态页的真实 hub 作为数据源
-npm run build && npm run lint && npm test           # 构建、静态检查与单元测试
-npm run pack                                        # 构建并按 hub 规则校验打包 theme.tar.gz
-```
+安装依赖后，执行 `npm run demo` 并打开终端显示的地址。演示模式使用模拟节点，无需连接真实后端。
 
-演示模式支持通过 URL 参数快速调试：`?theme=dark`、`?config={"notice":"…"}`、`?reset`。陆地位图由 `npm run land` 基于 Natural Earth 数据生成并已提交至仓库，日常构建无需重新生成。
-
----
+| 命令 | 用途 |
+| --- | --- |
+| `npm run dev` | 代理到本机 `http://127.0.0.1:9911`。可通过环境变量 `MONITOR_HUB` 指定其他后端。 |
+| `npm run lint` | 使用 Oxlint 检查代码。 |
+| `npm test` | 运行格式化、接口、费用、地球仪、筛选、延迟与流量测试。 |
+| `npm run build` | 执行 TypeScript 检查并将静态站点构建到 `dist/`。 |
 
 ## 许可与致谢
 
-本项目采用 MIT 协议开源，详见 [LICENSE](LICENSE)。
-
-- 版式与基础框架基于 [monitor-theme-default](https://github.com/monitor-probe/monitor-theme-default)
-- 锦鲤池塘字符引擎来自 [ascii-pond](https://github.com/stqfdyr/ascii-pond)
-- 幽灵鬼域字符引擎来自 [ascii-ghost](https://github.com/Ethan2258/ascii-ghost)
-- 其他第三方开源声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+本项目沿用 [MIT 许可](LICENSE)。主题基于 [monitor-theme-default](https://github.com/monitor-probe/monitor-theme-default) 与 [Glyphscape](https://github.com/Ethan2258/monitor-theme-Glyphscape) 演进。字体、图标、地理数据及其他来源见[第三方声明](THIRD_PARTY_NOTICES.md)。

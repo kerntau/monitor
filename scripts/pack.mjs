@@ -1,6 +1,4 @@
-// Packs the built theme into theme.tar.gz, the file a hub installs: dist/,
-// theme.json and preview.png, which unpack to exactly the directory a hub reads a
-// theme from. Run with `npm run pack`, which builds first.
+// 先运行 npm run build，再运行 node scripts/pack.mjs，将 dist/、theme.json 和 preview.png 打包为 Monitor 的 theme.tar.gz。
 //
 // The archive is written here rather than by the system's tar. A hub accepts
 // regular files and directories and nothing else, and what a tar program adds on
