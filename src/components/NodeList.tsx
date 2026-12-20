@@ -172,17 +172,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             })}
           </div>
         )}
-        {toolbar && nodes.length > 1 && (
-          <Toolbar
-            query={filters.query}
-            sort={filters.sort}
-            ping={ping}
-            onQuery={(query) => onFilters({ ...filters, query })}
-            onSort={(sort) => onFilters({ ...filters, sort })}
-            view={view}
-            onView={onView}
-          />
-        )}
+        {toolbar && nodes.length > 1 && <Toolbar view={view} onView={onView} />}
       </div>
 
       {nodes.length === 0 ? (
