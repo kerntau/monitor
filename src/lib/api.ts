@@ -1,6 +1,15 @@
 import { startTransition, useEffect, useState } from "react"
 
 import { readNodesSnapshot, recordNodesSnapshot } from "./admin.ts"
+import {
+  adaptKomariNodes,
+  detectBackend,
+  fetchKomariHistory,
+  fetchKomariMe,
+  fetchKomariNodeBasics,
+  type KomariLivePayload,
+  type KomariNodeBasic,
+} from "./komari.ts"
 import { whenStill } from "./still.ts"
 
 export type Metrics = {
@@ -129,6 +138,10 @@ const TIMEOUT = 20_000
 const RETRIES = 6
 
 export async function api<T>(path: string): Promise<T> {
+  if (typeof window !== "undefined" && (await detectBackend()) === "komari") {
+    if (path === "/me") return (await fetchKomariMe()) as T
+    if (/^\/nodes\/\d+\/metrics/.test(path)) return (await fetchKomariHistory(path)) as T
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`/api${path}`, { signal: AbortSignal.timeout(TIMEOUT) })
@@ -422,6 +435,167 @@ export function useNodes() {
   const [closed, setClosed] = useState(false)
 
   useEffect(() => {
+    let disposed = false
+    let cleanup: (() => void) | null = null
+
+    void detectBackend().then((backend) => {
+      if (disposed) return
+      if (backend === "komari") {
+        cleanup = startKomariNodes()
+      } else {
+        cleanup = startMonitorNodes()
+      }
+    })
+
+    function startKomariNodes(): () => void {
+      let socket: WebSocket | null = null
+      let beat: ReturnType<typeof setInterval> | null = null
+      let basicsTimer: ReturnType<typeof setInterval> | null = null
+      let retry: ReturnType<typeof setTimeout> | null = null
+      let poll: ReturnType<typeof setInterval> | null = null
+      let basics: KomariNodeBasic[] = []
+      let latestLive: KomariLivePayload | null = null
+      let previous = new Map<number, Node>()
+      let gap = true
+
+      const emit = () => {
+        if (!basics.length && !latestLive) return
+        const adapted = adaptKomariNodes(basics, latestLive)
+        const safe = reuseNodes(previous, safeNodes(adapted))
+        previous = new Map(safe.map((n) => [n.id, n]))
+        const now = Date.now()
+        if (gap && latestLive) {
+          void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_WINDOW, now)
+          gap = false
+        }
+        sample(safe, now)
+        whenStill("nodes", () => {
+          startTransition(() => setNodes(safe))
+          setError(null)
+          setClosed(false)
+        })
+      }
+
+      const loadBasics = () => {
+        void fetchKomariNodeBasics()
+          .then((list) => {
+            if (disposed) return
+            basics = list
+            emit()
+          })
+          .catch((e: Error) => {
+            if (!disposed) setError(e.message)
+          })
+      }
+
+      const pollRpcLive = () => {
+        void fetch("/api/rpc2", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "common:getNodesLatestStatus" }),
+          signal: AbortSignal.timeout(10_000),
+        })
+          .then((r) => (r.ok ? (r.json() as Promise<{ result?: Record<string, Record<string, unknown>> }>) : null))
+          .then((body) => {
+            if (disposed || !body?.result) return
+            const online: string[] = []
+            for (const [uuid, val] of Object.entries(body.result)) {
+              if (val && val.online) online.push(uuid)
+            }
+            latestLive = { online, data: body.result as KomariLivePayload["data"] }
+            emit()
+          })
+          .catch(() => {})
+      }
+
+      const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/clients`
+      const connect = () => {
+        if (disposed) return
+        let opened: WebSocket
+        try {
+          opened = new WebSocket(wsUrl)
+        } catch {
+          poll ??= setInterval(pollRpcLive, 3000)
+          pollRpcLive()
+          return
+        }
+        socket = opened
+        opened.onopen = () => {
+          if (poll) {
+            clearInterval(poll)
+            poll = null
+          }
+          try {
+            opened.send("get")
+          } catch {
+            // Ignore send errors on closing socket.
+          }
+          if (beat) clearInterval(beat)
+          beat = setInterval(() => {
+            if (opened.readyState === WebSocket.OPEN) {
+              try {
+                opened.send("get")
+              } catch {
+                // Ignore send errors on closing socket.
+              }
+            }
+          }, 2000)
+        }
+        opened.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(String(event.data)) as { data?: KomariLivePayload }
+            if (msg?.data && typeof msg.data === "object") {
+              latestLive = msg.data
+              emit()
+            }
+          } catch {
+            // Ignore malformed frame.
+          }
+        }
+        opened.onerror = () => opened.close()
+        opened.onclose = () => {
+          if (beat) {
+            clearInterval(beat)
+            beat = null
+          }
+          if (disposed) return
+          poll ??= setInterval(pollRpcLive, 3000)
+          retry = setTimeout(connect, 4000)
+        }
+      }
+
+      const pause = () => {
+        if (socket) {
+          socket.onclose = null
+          socket.close()
+          socket = null
+        }
+        if (beat) clearInterval(beat)
+        if (basicsTimer) clearInterval(basicsTimer)
+        if (retry) clearTimeout(retry)
+        if (poll) clearInterval(poll)
+        beat = basicsTimer = retry = poll = null
+      }
+
+      const resume = () => {
+        pause()
+        gap = true
+        loadBasics()
+        connect()
+        basicsTimer = setInterval(loadBasics, 60_000)
+      }
+
+      const visibility = () => (document.hidden ? pause() : resume())
+      document.addEventListener("visibilitychange", visibility)
+      resume()
+
+      return () => {
+        document.removeEventListener("visibilitychange", visibility)
+        pause()
+      }
+    }
+
+    function startMonitorNodes(): () => void {
     let socket: WebSocket | null = null
     let poll: ReturnType<typeof setInterval> | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
@@ -621,6 +795,12 @@ export function useNodes() {
       document.removeEventListener("visibilitychange", visibility)
       removeEventListener("pagehide", save)
       pause()
+    }
+    }
+
+    return () => {
+      disposed = true
+      cleanup?.()
     }
   }, [])
 

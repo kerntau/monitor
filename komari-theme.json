@@ -1,0 +1,217 @@
+{
+  "name": {
+    "zh-CN": "Glass Monitor",
+    "en": "Glass Monitor"
+  },
+  "short": "glass",
+  "description": {
+    "zh-CN": "简约玻璃质感 Komari 监控主题：MiSans 字体、灵动 3D 飞线地球仪、三网延迟与双币折算。",
+    "en": "Minimalist glass theme for Komari with MiSans font, animated 3D globe, latency heatmap, and dual-currency cost."
+  },
+  "version": "1.0.1",
+  "author": "kerntau",
+  "url": "https://github.com/kerntau/monitor",
+  "preview": "preview.png",
+  "configuration": {
+    "type": "managed",
+    "name": {
+      "zh-CN": "主题设置",
+      "en": "Theme Settings"
+    },
+    "data": [
+      {
+        "type": "title",
+        "name": {
+          "zh-CN": "基础与版式",
+          "en": "General & Layout"
+        }
+      },
+      {
+        "key": "notice",
+        "type": "string",
+        "name": {
+          "zh-CN": "公告",
+          "en": "Notice"
+        },
+        "default": "",
+        "help": {
+          "zh-CN": "显示在首页顶部，留空不显示",
+          "en": "Displayed at the top of the home page; leave empty to hide"
+        }
+      },
+      {
+        "key": "show_summary",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示总览",
+          "en": "Show Overview"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "页首总览：在线数、实时网速、流量、支出与最近到期",
+          "en": "Show fleet overview stats and live throughput chart"
+        }
+      },
+      {
+        "key": "show_globe",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示地球仪",
+          "en": "Show 3D Globe"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "页首的 3D 玻璃地球仪和地区标签，点击可按地区筛选节点",
+          "en": "Show interactive 3D globe and region filter chips"
+        }
+      },
+      {
+        "key": "show_toolbar",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示搜索与排序",
+          "en": "Show Search & Sort"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "节点列表上方右侧的搜索框、排序与卡片/列表切换",
+          "en": "Show search input, sort selector, and view toggle"
+        }
+      },
+      {
+        "key": "color_mode",
+        "type": "select",
+        "name": {
+          "zh-CN": "默认配色",
+          "en": "Default Theme Mode"
+        },
+        "options": "auto,light,dark",
+        "default": "auto",
+        "help": {
+          "zh-CN": "auto 跟随系统 / light 浅色 / dark 深色，访客自选优先",
+          "en": "auto follows system, light or dark sets default palette"
+        }
+      },
+      {
+        "key": "footer",
+        "type": "string",
+        "name": {
+          "zh-CN": "页脚文字",
+          "en": "Footer Text"
+        },
+        "default": "",
+        "help": {
+          "zh-CN": "显示在页面底部，留空不显示",
+          "en": "Optional custom text shown in the footer"
+        }
+      },
+      {
+        "type": "title",
+        "name": {
+          "zh-CN": "价格与汇率",
+          "en": "Pricing & Currency"
+        }
+      },
+      {
+        "key": "show_price",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示价格",
+          "en": "Show Price"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "节点卡片和详情页上的价格、付款周期和剩余价值",
+          "en": "Show renewal price, billing cycle, and remaining value"
+        }
+      },
+      {
+        "key": "show_cost",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示月均支出",
+          "en": "Show Monthly Cost"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "总览里按月折算的支出合计和剩余价值合计",
+          "en": "Show aggregated monthly cost and remaining value in overview"
+        }
+      },
+      {
+        "key": "primary_currency",
+        "type": "select",
+        "name": {
+          "zh-CN": "主要货币",
+          "en": "Primary Currency"
+        },
+        "options": "CNY,USD",
+        "default": "CNY",
+        "help": {
+          "zh-CN": "合计和剩余价值以该币种为主，另一币种并行显示",
+          "en": "Primary display currency for totals and conversions"
+        }
+      },
+      {
+        "key": "live_rates",
+        "type": "switch",
+        "name": {
+          "zh-CN": "实时汇率",
+          "en": "Live Exchange Rates"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "浏览器每日自动获取公开汇率；关闭则使用内置参考汇率且不发外网请求",
+          "en": "Fetch daily exchange rates from public sources; disable for built-in rates"
+        }
+      },
+      {
+        "type": "title",
+        "name": {
+          "zh-CN": "网络延迟",
+          "en": "Latency"
+        }
+      },
+      {
+        "key": "show_ping",
+        "type": "switch",
+        "name": {
+          "zh-CN": "显示延迟色块",
+          "en": "Show Latency Strip"
+        },
+        "default": true,
+        "help": {
+          "zh-CN": "在卡片底部、列表视图和详情页展示延迟探测结果与丢包率",
+          "en": "Show ping heatmap strip and packet loss on cards and detail page"
+        }
+      },
+      {
+        "key": "ping_probes",
+        "type": "string",
+        "name": {
+          "zh-CN": "显示的探测点",
+          "en": "Displayed Probes"
+        },
+        "default": "",
+        "help": {
+          "zh-CN": "按名称填写，用逗号分隔，例如：电信,联通,移动；留空自动选择三网或前三个",
+          "en": "Comma-separated probe names; leave empty for auto selection"
+        }
+      },
+      {
+        "key": "ping_hours",
+        "type": "select",
+        "name": {
+          "zh-CN": "色块时间范围（小时）",
+          "en": "Strip Time Window (Hours)"
+        },
+        "options": "1,6,24",
+        "default": "1",
+        "help": {
+          "zh-CN": "卡片上色块条覆盖的时间范围（1 / 6 / 24 小时）",
+          "en": "Time window covered by card latency strip"
+        }
+      }
+    ]
+  }
+}

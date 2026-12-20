@@ -32,3 +32,4 @@ dist-ssr
 # Packed theme
 /theme.tar.gz
 /theme.tar.gz.sha256
+/*-theme.zip

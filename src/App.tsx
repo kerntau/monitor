@@ -14,6 +14,7 @@ import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib
 import { api, useNodes } from "@/lib/api"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
+import { isKomariDetected } from "@/lib/komari"
 import { applyPalette, transitionPalette } from "@/lib/palette"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
@@ -432,7 +433,7 @@ export default function App() {
     // Once the page is up: prefetch the node page and admin panel on idle.
     const runIdle = () => {
       void loadDetail()
-      preloadAdmin()
+      if (!isKomariDetected()) preloadAdmin()
     }
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(runIdle, { timeout: 1500 })
@@ -448,7 +449,7 @@ export default function App() {
     if (closed) void loadMe()
   }, [closed, loadMe])
   useEffect(() => {
-    if (me && !me.public_page && !me.authed) location.href = "/admin/"
+    if (me && !me.public_page && !me.authed) location.href = isKomariDetected() ? "/admin" : "/admin/"
   }, [me])
 
   const sorted = useMemo(() => [...(nodes ?? [])].sort((a, b) => a.sort - b.sort || a.id - b.id), [nodes])
@@ -553,10 +554,10 @@ export default function App() {
           </button>
           <div className="flex shrink-0 items-center gap-1.5">
             <a
-              href="/admin/nodes"
-              onClick={openAdmin}
-              onPointerEnter={preloadAdmin}
-              onFocus={preloadAdmin}
+              href={isKomariDetected() ? "/admin" : "/admin/nodes"}
+              onClick={isKomariDetected() ? undefined : openAdmin}
+              onPointerEnter={isKomariDetected() ? undefined : preloadAdmin}
+              onFocus={isKomariDetected() ? undefined : preloadAdmin}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-transparent px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-all outline-none hover:border-border hover:bg-card hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
             >
               <DoorIcon className="size-4" />
@@ -666,7 +667,14 @@ export default function App() {
         <div className="mb-6 h-px w-full bg-[linear-gradient(90deg,transparent,var(--border),transparent)]" aria-hidden />
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
         <p>
-          <a className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus" href="https://github.com/monitor-probe/monitor" target="_blank" rel="noreferrer">Monitor</a>
+          <a
+            className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+            href={isKomariDetected() ? "https://github.com/komari-monitor/komari" : "https://github.com/monitor-probe/monitor"}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {isKomariDetected() ? "Komari Monitor" : "Monitor"}
+          </a>
         </p>
       </footer>
     </div>

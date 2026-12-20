@@ -1,5 +1,6 @@
 import manifest from "../../theme.json"
 import { api } from "@/lib/api"
+import { detectBackend, fetchKomariPublic, getCachedKomariPublic } from "@/lib/komari"
 
 /** The settings declared in theme.json, as this theme reads them. */
 export type Config = {
@@ -75,7 +76,22 @@ export function cachedConfig(): Config | null {
  * hub does not store. Any failure, a hub predating settings (404) included,
  * renders the defaults rather than an error.
  */
-export function loadConfig(): Promise<Config> {
+export async function loadConfig(): Promise<Config> {
+  if ((await detectBackend()) === "komari") {
+    try {
+      const pub = getCachedKomariPublic() ?? (await fetchKomariPublic())
+      const saved = pub?.theme_settings && typeof pub.theme_settings === "object" ? pub.theme_settings : {}
+      const cfg = pick(saved)
+      try {
+        if (typeof localStorage !== "undefined") localStorage.setItem(CACHE_KEY, JSON.stringify(cfg))
+      } catch {
+        // Storage may be disabled for the site.
+      }
+      return cfg
+    } catch {
+      return cachedConfig() ?? DEFAULTS
+    }
+  }
   return api<Record<string, unknown>>(`/themes/${manifest.short}/config`)
     .then((saved) => {
       const cfg = pick(saved && typeof saved === "object" ? saved : {})
