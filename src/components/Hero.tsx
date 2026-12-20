@@ -312,18 +312,18 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       </div>
 
       <div className="glass-panel glass-edge-glow overflow-hidden rounded-2xl p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex flex-wrap gap-x-10 gap-y-4">
+        <div className="@container flex items-start justify-between gap-4">
+          <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 @xl:flex @xl:gap-10">
             {[
               { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
               { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
             ].map(({ label, value, Icon, tone }) => (
-              <div key={label} className="min-w-[8.5rem]">
+              <div key={label} className="min-w-0 @max-xl:@container @xl:min-w-[8.5rem]">
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Icon className={cn("size-3.5", tone)} />
                   实时{label}
                 </div>
-                <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-semibold tracking-tight sm:text-[2.5rem]/none" />
+                <RollingFigure value={value} format={rate} className="mt-1.5 block text-[min(1.875rem,20cqi)]/none font-semibold tracking-tight sm:text-[min(2.5rem,20cqi)]/none" />
               </div>
             ))}
           </div>
