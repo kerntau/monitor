@@ -313,13 +313,13 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       <div className="glass-panel glass-edge-glow overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="@container flex items-start justify-between gap-4">
-          <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 @xl:flex @xl:gap-10">
+          <div className="grid min-w-0 flex-1 grid-cols-2 items-start gap-3 max-sm:text-center sm:@xl:flex sm:@xl:gap-10">
             {[
               { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
               { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
             ].map(({ label, value, Icon, tone }) => (
               <div key={label} className="min-w-0 @max-xl:@container @xl:min-w-[8.5rem]">
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <div className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground max-sm:justify-center">
                   <Icon className={cn("size-3.5", tone)} />
                   实时{label}
                 </div>

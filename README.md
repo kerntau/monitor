@@ -19,7 +19,7 @@
 | 使用的平台 | 安装包 | 获取方式 |
 | --- | --- | --- |
 | Komari | `glass-theme.zip` | [下载最新发布包](https://github.com/kerntau/monitor/releases/latest/download/glass-theme.zip)，在 Komari 后台导入主题，启用 **Glass Monitor**。 |
-| Monitor | `theme.tar.gz` | 按下方步骤从源码构建，在 Monitor 后台的主题页上传并启用。 |
+| Monitor | `theme.tar.gz` | [下载最新发布包](https://github.com/kerntau/monitor/releases/latest/download/theme.tar.gz)，在 Monitor 后台的主题页上传并启用。 |
 
 GitHub 自动生成的 `Source code` 压缩包只包含源码。若要自行打包，请使用 Node.js 24，在仓库根目录执行以下命令。
 
@@ -27,9 +27,10 @@ GitHub 自动生成的 `Source code` 压缩包只包含源码。若要自行打�
 npm ci
 npm run build
 node scripts/pack.mjs
+node scripts/pack-komari.mjs
 ```
 
-以上命令生成 Monitor 使用的 `theme.tar.gz` 和校验文件 `theme.tar.gz.sha256`。如需自行构建 Komari 版本，安装依赖后执行 `npm run pack`，生成 `glass-theme.zip`。
+以上命令生成 `theme.tar.gz`、`theme.tar.gz.sha256` 和 `glass-theme.zip`。`npm run pack` 包含构建与 Komari 打包。
 
 ## 主题设置
 
