@@ -70,14 +70,34 @@ export function Regions({ nodes, selected, onPick }: {
   const fold = !all && regions.length > SHOWN + 1
   const listed = fold ? regions.filter((r, i) => i < SHOWN || r.code === selected) : regions
   const chip =
-    "inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
+    "glass-pill inline-flex h-9 items-center gap-1.5 rounded-full sm:h-7 px-2.5 text-xs transition-all outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
 
   const ActiveGlobe = globeReady ?? LazyGlobe
   return (
-    <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
-      <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
-        <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
-      </Suspense>
+    <div className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
+      <div className="relative flex w-full items-center justify-center">
+        {/* 外围极简精密轨道装饰环与微坐标准星 */}
+        <svg
+          aria-hidden
+          viewBox="0 0 320 320"
+          className="orbit-ring pointer-events-none absolute hidden size-[19.8rem] text-foreground/15 lg:block"
+        >
+          <circle cx="160" cy="160" r="154" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="2 7" />
+          <circle cx="160" cy="6" r="2.2" fill="var(--marker)" opacity="0.75" />
+          <circle cx="160" cy="314" r="1.6" fill="var(--tx)" opacity="0.6" />
+        </svg>
+        <span
+          aria-hidden
+          className="tnum pointer-events-none absolute top-0 left-3 hidden text-[10px] tracking-[0.18em] text-muted-foreground/55 uppercase lg:inline"
+        >
+          GLOBAL · {regions.length} REGIONS
+        </span>
+        <span aria-hidden className="pointer-events-none absolute top-0 right-3 hidden font-mono text-xs text-muted-foreground/35 lg:inline">+</span>
+        <span aria-hidden className="pointer-events-none absolute bottom-0 left-3 hidden font-mono text-xs text-muted-foreground/35 lg:inline">+</span>
+        <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
+          <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
+        </Suspense>
+      </div>
       {regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's
         // edges, so a chip cut off there says there are more), rather than
@@ -96,7 +116,7 @@ export function Regions({ nodes, selected, onPick }: {
                 aria-pressed={on}
                 data-tip={`${name} · ${r.count} 台${r.online < r.count ? `，${r.online} 在线` : ""}`}
                 onClick={() => onPick(on ? null : r.code)}
-                className={cn(chip, "shrink-0", on && "border-foreground/60 bg-secondary")}
+                className={cn(chip, "shrink-0", on && "!border-marker/60 !bg-marker/18 text-foreground")}
               >
                 <Flag code={r.code} named className="h-2.5 w-3.5 rounded-[2px]" />
                 {name}

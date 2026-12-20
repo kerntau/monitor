@@ -19,9 +19,7 @@ export function EmptyState({ icon: Icon, title, children, action, alert = false 
   return (
     <div
       role={alert ? "alert" : undefined}
-      data-pond-avoid=""
-      data-sky-avoid=""
-      className="mx-auto flex w-full max-w-md flex-col items-center gap-2 rounded-xl border border-dashed bg-card/60 px-6 py-10 text-center"
+      className="glass-card mx-auto flex w-full max-w-md flex-col items-center gap-2 rounded-2xl px-6 py-10 text-center"
     >
       {Icon && (
         <span className="mb-1 inline-flex size-10 items-center justify-center rounded-full bg-secondary text-muted-foreground">

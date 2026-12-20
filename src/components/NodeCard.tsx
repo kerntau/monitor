@@ -101,12 +101,19 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
     // no longer current.
     <Badge
       data-tip={full}
-      className={cn("tnum shrink-0 gap-1.5 font-normal", tone === "online" ? "text-foreground" : "text-muted-foreground")}
+      className={cn(
+        "tnum shrink-0 gap-1.5 font-medium",
+        tone === "online"
+          ? "border-online/25 bg-online/10 text-online"
+          : tone === "offline"
+            ? "border-hot/25 bg-hot/10 text-hot"
+            : "border-border bg-secondary/70 text-muted-foreground",
+      )}
     >
       <span
         className={cn(
           "size-1.5 rounded-full",
-          tone === "online" ? "bg-online" : tone === "offline" ? "bg-offline" : "bg-muted-foreground/40",
+          tone === "online" ? "bg-online" : tone === "offline" ? "bg-hot" : "bg-muted-foreground/45",
         )}
       />
       {/* In a card narrower than 22 rem -- every column of a grid -- the dot
@@ -243,7 +250,7 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
           <Country node={node} />
-          <h3 className="truncate font-medium @max-[20rem]:text-[14px] @max-[20rem]:tracking-tight" data-tip={name} data-tip-overflow="">
+          <h3 className="truncate font-semibold tracking-tight @max-[20rem]:text-[14px]" data-tip={name} data-tip-overflow="">
             <NodeLink id={node.id}>{name}</NodeLink>
           </h3>
         </div>
@@ -323,13 +330,17 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // the 1px outline every element gets, which was lost against the card's
       // own border.
       className={cn(
-        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus",
+        "@container glass-card-interactive glass-edge-glow relative min-w-0 cursor-pointer flex-col overflow-hidden p-4 transition-colors duration-200 has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_380px]",
-        // Gone quiet: a red edge and a faint red wash, so it is found at a glance
-        // in a grid of live ones.
-        !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
+        !node.online && deployed(node) && "glass-card-hot",
       )}
     >
+      {!node.online && deployed(node) && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-[linear-gradient(90deg,transparent,var(--hot),transparent)] opacity-80"
+        />
+      )}
       <CardHead
         node={node}
         name={node.name}
@@ -395,21 +406,21 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
             />
           </div>
 
-          <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-xs">
-            <span className="tnum inline-flex items-center gap-1.5">
-              <InIcon className="size-3 text-muted-foreground" />
+          <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-3.5 text-xs">
+            <span className="tnum inline-flex items-center gap-1.5 font-medium">
+              <InIcon className="size-3 shrink-0 text-rx" />
               {m ? rate(m.net_rx) : "—"}
             </span>
-            <span className="tnum inline-flex items-center gap-1.5">
-              <OutIcon className="size-3 text-muted-foreground" />
+            <span className="tnum inline-flex items-center gap-1.5 font-medium">
+              <OutIcon className="size-3 shrink-0 text-tx" />
               {m ? rate(m.net_tx) : "—"}
             </span>
-            <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
-              <InIcon className="size-3" />
+            <span className="tnum inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <InIcon className="size-3 shrink-0 opacity-65" />
               累计 {trafficBytes(node.total_rx, node.traffic_base)}
             </span>
-            <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
-              <OutIcon className="size-3" />
+            <span className="tnum inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <OutIcon className="size-3 shrink-0 opacity-65" />
               累计 {trafficBytes(node.total_tx, node.traffic_base)}
             </span>
           </div>
@@ -444,13 +455,9 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
  */
 export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
   return (
-    // One bottom padding for both scenes, room for the realm's graveyard under
-    // the name and open water for the pond: switching scene then moves nothing
-    // below it, where a padding eased between two values laid the page out
-    // again on every frame of the switch.
-    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
-      <button type="button" onClick={onBack} className="-mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5 sm:min-h-0">
-        <BackIcon className="size-4" /> 全部节点
+    <section className="relative mx-auto w-full max-w-[1320px] px-4 pt-5 pb-8 sm:px-6 sm:pt-7 sm:pb-10 lg:pb-12">
+      <button type="button" onClick={onBack} className="glass-pill mb-4 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5">
+        <BackIcon className="size-3.5" /> 全部节点
       </button>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* Top-aligned, the flag set on the first line's middle: centred, it
@@ -462,7 +469,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
               <Country node={node} className="h-5 w-7.5 rounded-[3px] sm:h-6 sm:w-9" />
             </span>
           )}
-          <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words sm:text-4xl">{node.name}</h1>
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words sm:text-4xl">{node.name}</h1>
         </div>
         <Status node={node} />
         {node.agent_version && <Badge className="tnum font-normal text-muted-foreground">agent {node.agent_version}</Badge>}

@@ -1,15 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <!-- A koi as the pond draws one: square tiles, tail to the left. One mid grey
-       rather than a light/dark pair, since a favicon sits on browser chrome this
-       page does not pick and has to read on both; the red is the koi's. -->
-  <g fill="#8a8a8a">
-    <rect x="1" y="6.5" width="3" height="3" rx=".7"/>
-    <rect x="5" y="4.5" width="3" height="3" rx=".7"/>
-    <rect x="5" y="8.5" width="3" height="3" rx=".7"/>
-  </g>
-  <g fill="#e2562c">
-    <rect x="9" y="4.5" width="3" height="3" rx=".7"/>
-    <rect x="9" y="8.5" width="3" height="3" rx=".7"/>
-    <rect x="13" y="6.5" width="2.2" height="3" rx=".7"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path d="M18.36 5.64A9 9 0 1 0 21 12" stroke="#94a3b8" stroke-width="2.1" stroke-linecap="round"/>
+  <circle cx="12" cy="12" r="2.8" fill="#38bdf8"/>
 </svg>

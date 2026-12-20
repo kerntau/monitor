@@ -63,18 +63,20 @@ const LIGHT = (() => {
   return v.map((c) => c / n)
 })()
 
-/** Room around the sphere for a marker's ring to spread into. */
-const PAD = 14
+/** Room around the sphere for a marker's ring and high-altitude arcs. */
+const PAD = 18
 /** Steady eastward rotation speed when idling (degrees per second). */
-const CRUISE_SPEED = 14
+const CRUISE_SPEED = 16
+/** Gentle drift speed while pointer hovers over empty ocean/land (not a marker). */
+const HOVER_DRIFT = 4.5
 /** How long after a drag the globe waits before resuming its cruise (ms). */
-const REST = 1500
+const REST = 1200
 /** Critically damped spring frequency (rad/s) for turning to a picked country. */
 const AIM_OMEGA = 7.5
 /** Exponential damping rate (1/s) for flick inertia coasting. */
-const COAST_DRAG = 2.4
+const COAST_DRAG = 2.1
 
-type Colors = { fg: string; globe: string; land: string; marker: string; offline: string; dark: boolean; wraith: boolean }
+type Colors = { fg: string; globe: string; land: string; marker: string; tx: string; offline: string; dark: boolean }
 
 /** The palette the globe stands in. */
 function readColors(el: Element): Colors {
@@ -82,14 +84,75 @@ function readColors(el: Element): Colors {
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   const root = document.documentElement
   return {
-    fg: read("--foreground", "#262523"),
-    globe: read("--globe", "#ece8e1"),
-    land: read("--globe-land", "#3b3936"),
-    marker: read("--marker", "#c8623f"),
-    offline: read("--offline", "#9a958e"),
+    fg: read("--foreground", "#0f172a"),
+    globe: read("--globe", "#e6ecf6"),
+    land: read("--globe-land", "#334155"),
+    marker: read("--marker", "#0284c7"),
+    tx: read("--tx", "#6366f1"),
+    offline: read("--offline", "#8491a6"),
     dark: root.classList.contains("dark"),
-    wraith: root.classList.contains("wraith"),
   }
+}
+
+/** 球面坐标转单位三维向量（与 landDots 坐标系一致）。 */
+function toUnit(lat: number, lon: number): [number, number, number] {
+  const p = lat * RAD, l = lon * RAD
+  return [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]
+}
+
+type ArcRoute = {
+  from: string
+  to: string
+  a: [number, number, number]
+  b: [number, number, number]
+  omega: number
+  sinOmega: number
+  lift: number
+  speed: number
+  offset: number
+}
+
+/** 从在线国家中构建最多 8 条轻盈优雅的跨区大圆飞线。 */
+function buildArcs(markers: Marker[]): ArcRoute[] {
+  const active = markers.filter((m) => m.online > 0)
+  if (active.length < 2) return []
+  const ordered = [...active].sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+  const hubs = ordered.slice(0, Math.min(3, ordered.length))
+  const seen = new Set<string>()
+  const arcs: ArcRoute[] = []
+
+  const tryAdd = (m1: Marker, m2: Marker) => {
+    if (m1.code === m2.code || arcs.length >= 8) return
+    const key = m1.code < m2.code ? `${m1.code}:${m2.code}` : `${m2.code}:${m1.code}`
+    if (seen.has(key)) return
+    const a = toUnit(m1.lat, m1.lon)
+    const b = toUnit(m2.lat, m2.lon)
+    const dot = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -0.999, 0.999)
+    const omega = Math.acos(dot)
+    // 过近的相邻节点（如港澳台）不拉线，避免挤成一团
+    if (omega < 0.22) return
+    seen.add(key)
+    const h = phase(key)
+    arcs.push({
+      from: m1.code,
+      to: m2.code,
+      a,
+      b,
+      omega,
+      sinOmega: Math.sin(omega),
+      lift: 0.08 + Math.min(0.18, omega * 0.085),
+      speed: 0.16 + h * 0.1,
+      offset: h,
+    })
+  }
+
+  for (let i = 0; i < hubs.length; i++) {
+    for (let j = i + 1; j < hubs.length; j++) tryAdd(hubs[i], hubs[j])
+  }
+  for (let i = hubs.length; i < ordered.length && arcs.length < 8; i++) {
+    tryAdd(hubs[i % hubs.length], ordered[i])
+  }
+  return arcs
 }
 
 /** A steady fraction per country code, so each marker's ring keeps its own beat. */
@@ -125,28 +188,29 @@ export function Globe({ countries, selected, onPick }: {
   // A country with no place in the table still has its chip; it only lacks a
   // marker. The table is here, in the globe's own file, rather than in the
   // page's: a site without the globe never fetches it.
-  const markers = useMemo(
-    () =>
-      countries.flatMap<Marker>((r) => {
-        const place = placeOf(r.code)
-        return place ? [{ ...r, lat: place[0], lon: place[1] }] : []
-      }),
-    [countries],
-  )
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  // What the pointer is on, for the label beside it; `width` is the globe's own.
-  const [tip, setTip] = useState<{ code: string; x: number; y: number; width: number } | null>(null)
+    const markers = useMemo(
+      () =>
+        countries.flatMap<Marker>((r) => {
+          const place = placeOf(r.code)
+          return place ? [{ ...r, lat: place[0], lon: place[1] }] : []
+        }),
+      [countries],
+    )
+    const arcs = useMemo(() => buildArcs(markers), [markers])
+    const canvasRef = useRef<HTMLCanvasElement>(null)
+    // What the pointer is on, for the label beside it; `width` is the globe's own.
+    const [tip, setTip] = useState<{ code: string; x: number; y: number; width: number } | null>(null)
 
-  // The loop below lives as long as the component and reads these each frame:
-  // restarting it on every push of node data would reset the view.
-  const live = useRef({ markers, selected, onPick })
-  // Restarts the loop if it has come to rest (`tick`): new markers or a new
-  // selection may move the view or start the rings pulsing.
-  const wakeRef = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    live.current = { markers, selected, onPick }
-    wakeRef.current?.()
-  })
+    // The loop below lives as long as the component and reads these each frame:
+    // restarting it on every push of node data would reset the view.
+    const live = useRef({ markers, arcs, selected, onPick })
+    // Restarts the loop if it has come to rest (`tick`): new markers or a new
+    // selection may move the view or start the rings pulsing.
+    const wakeRef = useRef<(() => void) | null>(null)
+    useEffect(() => {
+      live.current = { markers, arcs, selected, onPick }
+      wakeRef.current?.()
+    })
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current!
@@ -191,21 +255,22 @@ export function Globe({ countries, selected, onPick }: {
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
     let last = performance.now()
-    // Cruising on its own, the globe is drawn at 30 frames a second, as the
-    // scenes are: some 1,050 dots a frame, and the turn too slow for the eye to
-    // tell from 60. A drag, a flick or an aim runs at the display's rate.
-    let cruising = false
-    let drawnAt = 0
     let inView = true
-    // Whether the last frame drew a pulsing ring, the one thing that moves on a
-    // globe whose view is still.
+    // Whether the last frame drew a pulsing ring or flying arc pulse.
     let pulsing = false
 
     const BUCKETS = 16
     const maxDots = points.length / 3
     const bucketBuf = Array.from({ length: BUCKETS }, () => new Float32Array(maxDots * 3))
     const bucketLen = new Int32Array(BUCKETS)
-    let cachedGrad: { key: string; halo: CanvasGradient; shade: CanvasGradient } | null = null
+    const backBuf = new Float32Array(maxDots * 3)
+    let cachedGrad: {
+      key: string
+      halo: CanvasGradient
+      body: CanvasGradient
+      sheen: CanvasGradient
+      shade: CanvasGradient
+    } | null = null
 
     const resize = () => {
       canvasOrigin = null
@@ -257,50 +322,112 @@ export function Globe({ countries, selected, onPick }: {
       ctx.clearRect(0, 0, size, size)
       pulsing = false
 
-      // A faint halo round the sphere, then the sphere: paper, a little lighter
-      // where the light falls and a little darker towards the rim.
-      const gradKey = `${size}:${colors.dark ? 1 : 0}:${colors.wraith ? 1 : 0}`
+      // 简约玻璃球体材质：外圈大气层微光 + 半透球体 + 左上轻柔高光 + 边缘柔暗
+      const gradKey = `${size}:${colors.dark ? 1 : 0}`
       if (!cachedGrad || cachedGrad.key !== gradKey) {
-        const haloColor = colors.dark
-          ? colors.wraith ? "rgba(216,223,220,0.07)" : "rgba(255,247,240,0.07)"
-          : colors.wraith ? "rgba(29,35,33,0.06)" : "rgba(38,37,35,0.06)"
-        const halo = ctx.createRadialGradient(cx, cy, r * 0.96, cx, cy, r + PAD)
-        halo.addColorStop(0, haloColor)
+        const halo = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, r + PAD * 0.9)
+        halo.addColorStop(0, colors.dark ? "rgba(56,189,248,0.16)" : "rgba(2,132,199,0.09)")
+        halo.addColorStop(0.55, colors.dark ? "rgba(129,140,248,0.06)" : "rgba(99,102,241,0.03)")
         halo.addColorStop(1, "rgba(0,0,0,0)")
 
-        const shadeColor = colors.dark
-          ? "rgba(0,0,0,0.22)"
-          : colors.wraith ? "rgba(29,35,33,0.07)" : "rgba(38,37,35,0.07)"
-        const shade = ctx.createRadialGradient(cx, cy, r * 0.82, cx, cy, r)
+        const body = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.06, cx, cy, r * 1.05)
+        if (colors.dark) {
+          body.addColorStop(0, "rgba(38,50,74,0.42)")
+          body.addColorStop(0.55, "rgba(15,20,34,0.48)")
+          body.addColorStop(1, "rgba(8,12,22,0.68)")
+        } else {
+          body.addColorStop(0, "rgba(255,255,255,0.78)")
+          body.addColorStop(0.6, "rgba(232,240,252,0.52)")
+          body.addColorStop(1, "rgba(208,221,240,0.58)")
+        }
+
+        const sheen = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.38, 0, cx - r * 0.32, cy - r * 0.34, r * 0.62)
+        sheen.addColorStop(0, colors.dark ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.72)")
+        sheen.addColorStop(0.5, colors.dark ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.18)")
+        sheen.addColorStop(1, "rgba(255,255,255,0)")
+
+        const shade = ctx.createRadialGradient(cx + r * 0.12, cy + r * 0.14, r * 0.62, cx, cy, r)
         shade.addColorStop(0, "rgba(0,0,0,0)")
-        shade.addColorStop(1, shadeColor)
-        cachedGrad = { key: gradKey, halo, shade }
+        shade.addColorStop(1, colors.dark ? "rgba(0,0,0,0.38)" : "rgba(15,23,42,0.09)")
+
+        cachedGrad = { key: gradKey, halo, body, sheen, shade }
       }
       ctx.fillStyle = cachedGrad.halo
       ctx.fillRect(0, 0, size, size)
 
       ctx.beginPath()
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
-      ctx.fillStyle = colors.globe
-      ctx.fill()
-      ctx.fillStyle = cachedGrad.shade
+      ctx.fillStyle = cachedGrad.body
       ctx.fill()
 
-      // The land, grouped into opacity buckets to cut draw calls from ~1200 to <= 10.
       const cl = Math.cos(view.lon * RAD), sl = Math.sin(view.lon * RAD)
       const st = Math.sin(view.lat * RAD), ct = Math.cos(view.lat * RAD)
+      const rotVec = (vx: number, vy: number, vz: number) => {
+        const x = vx * cl - vz * sl
+        const z1 = vx * sl + vz * cl
+        return { x, y: vy * ct - z1 * st, z: vy * st + z1 * ct }
+      }
+
+      // 极细经纬弧线（仅绘制赤道、南北纬 35° 及 3 条主经圈），增强旋转空间感
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(cx, cy, r - 0.5, 0, Math.PI * 2)
+      ctx.clip()
+      ctx.strokeStyle = colors.fg
+      ctx.globalAlpha = colors.dark ? 0.055 : 0.05
+      ctx.lineWidth = 0.75
+      const drawCircle = (samples: number, pointAt: (t: number) => [number, number, number]) => {
+        ctx.beginPath()
+        let pen = false
+        for (let i = 0; i <= samples; i++) {
+          const [vx, vy, vz] = pointAt((i / samples) * Math.PI * 2)
+          const p = rotVec(vx, vy, vz)
+          if (p.z > 0.01) {
+            const sx = cx + p.x * r, sy = cy - p.y * r
+            if (!pen) {
+              ctx.moveTo(sx, sy)
+              pen = true
+            } else {
+              ctx.lineTo(sx, sy)
+            }
+          } else {
+            pen = false
+          }
+        }
+        ctx.stroke()
+      }
+      for (const latDeg of [-35, 0, 35]) {
+        const p = latDeg * RAD, cp = Math.cos(p), sp = Math.sin(p)
+        drawCircle(48, (a) => [cp * Math.sin(a), sp, cp * Math.cos(a)])
+      }
+      for (const lonDeg of [0, 60, 120]) {
+        const l = lonDeg * RAD, cl0 = Math.cos(l), sl0 = Math.sin(l)
+        drawCircle(48, (a) => [Math.cos(a) * sl0, Math.sin(a), Math.cos(a) * cl0])
+      }
+      ctx.restore()
+
+      // 陆地点阵：背面极淡透视 + 正面按光照分桶绘制，营造玻璃球体通透 3D 纵深
       const dot = Math.max(0.9, r * SPACING * RAD * 0.34)
       bucketLen.fill(0)
-      const baseAlpha = colors.dark ? 0.22 : 0.2
-      const litScale = colors.dark ? 0.6 : 0.55
+      let backLen = 0
+      const baseAlpha = colors.dark ? 0.2 : 0.18
+      const litScale = colors.dark ? 0.64 : 0.58
       for (let i = 0; i < points.length; i += 3) {
         const px = points[i], py = points[i + 1], pz = points[i + 2]
-        // Turned to the view's longitude, then tilted to its latitude.
         const x = px * cl - pz * sl
         const z1 = px * sl + pz * cl
         const z = py * st + z1 * ct
-        if (z <= 0.02) continue
         const y = py * ct - z1 * st
+        if (z <= 0.02) {
+          // 背面陆地以极低透明度透出（间隔采样减半绘制开销）
+          if ((i % 6) === 0 && z < -0.1) {
+            backBuf[backLen] = cx + x * r
+            backBuf[backLen + 1] = cy - y * r
+            backBuf[backLen + 2] = dot * 0.52
+            backLen += 3
+          }
+          continue
+        }
         const lit = Math.max(0, x * LIGHT[0] + y * LIGHT[1] + z * LIGHT[2])
         const rim = z < 0.35 ? (z / 0.35) ** 1.3 : 1
         const alpha = clamp((baseAlpha + litScale * lit) * rim, 0, 0.999)
@@ -313,6 +440,16 @@ export function Globe({ countries, selected, onPick }: {
         bucketLen[b] = idx + 3
       }
       ctx.fillStyle = colors.land
+      if (backLen) {
+        ctx.globalAlpha = colors.dark ? 0.06 : 0.055
+        ctx.beginPath()
+        for (let k = 0; k < backLen; k += 3) {
+          const px = backBuf[k], py = backBuf[k + 1], pr = backBuf[k + 2]
+          ctx.moveTo(px + pr, py)
+          ctx.arc(px, py, pr, 0, Math.PI * 2)
+        }
+        ctx.fill()
+      }
       for (let b = 0; b < BUCKETS; b++) {
         const len = bucketLen[b]
         if (!len) continue
@@ -328,43 +465,151 @@ export function Globe({ countries, selected, onPick }: {
       }
       ctx.globalAlpha = 1
 
-      // The rim.
+      // 球体边缘柔暗与左上轻薄镜面高光
       ctx.beginPath()
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
-      ctx.strokeStyle = colors.fg
-      ctx.globalAlpha = colors.dark ? 0.16 : 0.12
+      ctx.fillStyle = cachedGrad.shade
+      ctx.fill()
+      ctx.fillStyle = cachedGrad.sheen
+      ctx.fill()
+
+      // 球体简约细玻璃边线
+      ctx.beginPath()
+      ctx.arc(cx, cy, r, 0, Math.PI * 2)
+      ctx.strokeStyle = colors.dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.85)"
       ctx.lineWidth = 1
       ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(cx, cy, r - 0.8, 0, Math.PI * 2)
+      ctx.strokeStyle = colors.dark ? "rgba(56,189,248,0.14)" : "rgba(15,23,42,0.08)"
+      ctx.lineWidth = 0.75
+      ctx.stroke()
+
+      // 跨区大圆飞线弧与流光脉冲粒子
+      const { markers, arcs, selected } = live.current
+      if (arcs.length) {
+        const STEPS = 28
+        for (const arc of arcs) {
+          const emphasized =
+            selected !== null
+              ? arc.from === selected || arc.to === selected
+              : hover !== null && (arc.from === hover || arc.to === hover)
+          const muted = selected !== null && !emphasized
+          const sample = (t: number) => {
+            const w1 = Math.sin((1 - t) * arc.omega) / arc.sinOmega
+            const w2 = Math.sin(t * arc.omega) / arc.sinOmega
+            const alt = 1 + arc.lift * Math.sin(Math.PI * t)
+            const vx = (arc.a[0] * w1 + arc.b[0] * w2) * alt
+            const vy = (arc.a[1] * w1 + arc.b[1] * w2) * alt
+            const vz = (arc.a[2] * w1 + arc.b[2] * w2) * alt
+            const p = rotVec(vx, vy, vz)
+            return { sx: cx + p.x * r, sy: cy - p.y * r, z: p.z, alt }
+          }
+
+          // 绘制可见侧的柔和基础弧线
+          ctx.beginPath()
+          let pen = false
+          let visibleCount = 0
+          for (let i = 0; i <= STEPS; i++) {
+            const pt = sample(i / STEPS)
+            if (pt.z > -0.04) {
+              visibleCount++
+              if (!pen) {
+                ctx.moveTo(pt.sx, pt.sy)
+                pen = true
+              } else {
+                ctx.lineTo(pt.sx, pt.sy)
+              }
+            } else {
+              pen = false
+            }
+          }
+          if (visibleCount < 2) continue
+          ctx.strokeStyle = emphasized ? colors.marker : colors.tx
+          ctx.globalAlpha = muted
+            ? 0.08
+            : emphasized
+              ? (colors.dark ? 0.58 : 0.5)
+              : (colors.dark ? 0.24 : 0.22)
+          ctx.lineWidth = emphasized ? 1.35 : 0.95
+          ctx.stroke()
+
+          // 沿弧线划过的晶莹流光光点与柔和拖尾
+          if (!reduced.matches && !muted) {
+            pulsing = true
+            const head = ((now / 1000) * arc.speed + arc.offset) % 1.35
+            if (head <= 1.05) {
+              const tailStart = Math.max(0, head - 0.22)
+              const headClamped = Math.min(1, head)
+              const segs = 8
+              ctx.beginPath()
+              let tPen = false
+              for (let s = 0; s <= segs; s++) {
+                const u = tailStart + (headClamped - tailStart) * (s / segs)
+                const pt = sample(u)
+                if (pt.z > 0.02) {
+                  if (!tPen) {
+                    ctx.moveTo(pt.sx, pt.sy)
+                    tPen = true
+                  } else {
+                    ctx.lineTo(pt.sx, pt.sy)
+                  }
+                } else {
+                  tPen = false
+                }
+              }
+              ctx.strokeStyle = colors.marker
+              ctx.globalAlpha = emphasized ? 0.85 : 0.62
+              ctx.lineWidth = emphasized ? 1.8 : 1.4
+              ctx.lineCap = "round"
+              ctx.stroke()
+
+              if (head <= 1) {
+                const tipPt = sample(head)
+                if (tipPt.z > 0.04) {
+                  const fade = Math.min(1, tipPt.z * 3.5) * Math.sin(Math.PI * head)
+                  ctx.globalAlpha = fade * (emphasized ? 0.95 : 0.82)
+                  ctx.fillStyle = colors.dark ? "#ffffff" : colors.marker
+                  ctx.beginPath()
+                  ctx.arc(tipPt.sx, tipPt.sy, emphasized ? 2.1 : 1.65, 0, Math.PI * 2)
+                  ctx.fill()
+                }
+              }
+            }
+          }
+        }
+        ctx.globalAlpha = 1
+      }
 
       // Markers, the selected and the hovered last so they sit on top.
-      const { markers, selected } = live.current
       const rank = (m: Marker) => Number(m.code === selected) * 2 + Number(m.code === hover)
       hits = []
-      // The counts are set after every bead is down, so a later bead cannot
-      // cover an earlier count.
       const counts: { count: number; x: number; y: number; bead: number; near: number }[] = []
       for (const m of [...markers].sort((a, b) => rank(a) - rank(b))) {
         const p = project(m.lat, m.lon)
         if (p.z < 0.08) continue
         const x = cx + p.x * r, y = cy - p.y * r
         const active = m.code === selected || m.code === hover
-        const bead = 3.2 + Math.min(2.2, (m.count - 1) * 0.55) + (active ? 1 : 0)
-        // Fading out towards the rim, where a marker is about to go behind.
+        const breath = active && !reduced.matches ? Math.sin(now / 360) * 0.45 : 0
+        const bead = 3.1 + Math.min(2.1, (m.count - 1) * 0.5) + (active ? 1.1 + breath : 0)
         const near = Math.min(1, p.z * 3.5)
         const color = m.online > 0 ? colors.marker : colors.offline
 
         if (m.online > 0 && !reduced.matches) {
           pulsing = true
-          const t = (now / 2800 + phase(m.code)) % 1
-          ctx.globalAlpha = (1 - t) * (1 - t) * 0.65 * near
-          ctx.strokeStyle = color
-          ctx.lineWidth = 1.25
-          ctx.beginPath()
-          ctx.arc(x, y, bead + 1 + t * 14, 0, Math.PI * 2)
-          ctx.stroke()
+          // 双层柔和涟漪，节奏错开更显轻盈灵动
+          for (let ring = 0; ring < (active ? 2 : 1); ring++) {
+            const t = (now / 2600 + phase(m.code) + ring * 0.5) % 1
+            ctx.globalAlpha = (1 - t) * (1 - t) * (active ? 0.65 : 0.48) * near
+            ctx.strokeStyle = color
+            ctx.lineWidth = active ? 1.35 : 1.1
+            ctx.beginPath()
+            ctx.arc(x, y, bead + 1 + t * (active ? 16 : 12.5), 0, Math.PI * 2)
+            ctx.stroke()
+          }
         }
         ctx.globalAlpha = near
-        ctx.fillStyle = colors.globe
+        ctx.fillStyle = colors.dark ? "rgba(10,14,24,0.85)" : "rgba(255,255,255,0.9)"
         ctx.beginPath()
         ctx.arc(x, y, bead + 1.6, 0, Math.PI * 2)
         ctx.fill()
@@ -372,12 +617,19 @@ export function Globe({ countries, selected, onPick }: {
         ctx.beginPath()
         ctx.arc(x, y, bead, 0, Math.PI * 2)
         ctx.fill()
-        if (m.count > 1) counts.push({ count: m.count, x, y, bead, near })
+        // 中心细微亮核
+        if (m.online > 0) {
+          ctx.fillStyle = "rgba(255,255,255,0.72)"
+          ctx.beginPath()
+          ctx.arc(x - bead * 0.22, y - bead * 0.22, Math.max(0.8, bead * 0.28), 0, Math.PI * 2)
+          ctx.fill()
+        }
         if (active) {
           ctx.strokeStyle = colors.fg
+          ctx.globalAlpha = near * 0.85
           ctx.lineWidth = 1.25
           ctx.beginPath()
-          ctx.arc(x, y, bead + 4.5, 0, Math.PI * 2)
+          ctx.arc(x, y, bead + 4.4, 0, Math.PI * 2)
           ctx.stroke()
         }
         hits.push({ code: m.code, x, y, reach: Math.max(12, bead + 6) })
@@ -443,19 +695,12 @@ export function Globe({ countries, selected, onPick }: {
     }
 
     const tick = (now: number) => {
-      // Scheduled only while the globe is on screen: off it, the loop is
-      // cancelled outright (see `seen` below) rather than woken every frame to
-      // return at once.
       raf = inView ? requestAnimationFrame(tick) : 0
-      if (cruising && now - drawnAt < 1000 / 30 - 2) return
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
       if (!inView || !view.size) return
       const { markers, selected } = live.current
-      // Set where the view is braked to a halt and nothing will start it moving
-      // again without an event that wakes the loop.
       let settled = false
-      cruising = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -525,9 +770,8 @@ export function Globe({ countries, selected, onPick }: {
         ) {
           coasting = false
         }
-      } else if (pointerInside || now < restUntil || reduced.matches || selected !== null) {
-        // Hover, post-drag rest, reduced motion, or an active country filter gently
-        // brakes residual motion rather than drifting away.
+      } else if (hover !== null || now < restUntil || reduced.matches || selected !== null) {
+        // 仅在悬停具体国家珠子、拖拽余顿、减弱动态或选中某国时柔和刹停
         const brake = Math.exp(-dt * 9)
         view.lon = wrapLon(view.lon + spin.lon * dt)
         view.lat = clamp(view.lat + spin.lat * dt, -70, 70)
@@ -535,17 +779,15 @@ export function Globe({ countries, selected, onPick }: {
           lon: Math.abs(spin.lon * brake) < 0.05 ? 0 : spin.lon * brake,
           lat: Math.abs(spin.lat * brake) < 0.05 ? 0 : spin.lat * brake,
         }
-        // A rest after a drag runs out by the clock, and the cruise then
-        // resumes, so only the other reasons to hold still can settle it.
-        settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
+        settled = spin.lon === 0 && spin.lat === 0 && (hover !== null || reduced.matches || selected !== null)
       } else {
-        cruising = true
-        // Brisk, uninterrupted eastward cruise, gently tilting latitude towards
-        // whichever fleet cluster faces front.
-        spin.lon += (CRUISE_SPEED - spin.lon) * (1 - Math.exp(-dt * 2.4))
+        // 悬停空球面时放慢成轻盈滑行；离手时自然巡航并带微妙呼吸倾角起伏
+        const targetSpeed = pointerInside ? HOVER_DRIFT : CRUISE_SPEED
+        spin.lon += (targetSpeed - spin.lon) * (1 - Math.exp(-dt * 3))
         view.lon = wrapLon(view.lon + spin.lon * dt)
-        const targetLat = cruiseLat(regions, view.lon)
-        const nextLat = springStep(view.lat, spin.lat, targetLat, 1.5, dt, false)
+        const sway = Math.sin(now / 5200) * 3.2
+        const targetLat = clamp(cruiseLat(regions, view.lon) + sway, -55, 55)
+        const nextLat = springStep(view.lat, spin.lat, targetLat, 1.4, dt, false)
         view.lat = clamp(nextLat.value, -70, 70)
         spin.lat = nextLat.velocity
       }
@@ -555,15 +797,10 @@ export function Globe({ countries, selected, onPick }: {
       // (lib/palette.ts), so the globe changes with the page.
       const root = document.documentElement
       const blending = root.classList.contains("palette-fade")
-      if (
-        blending ||
-        colors.dark !== root.classList.contains("dark") ||
-        colors.wraith !== root.classList.contains("wraith")
-      ) {
+      if (blending || colors.dark !== root.classList.contains("dark")) {
         colors = readColors(canvas)
       }
       draw(now)
-      drawnAt = now
       // Still, with no ring pulsing and no blend under way -- reduced motion, or
       // a country picked whose nodes are all offline: each further frame would
       // draw the same picture, so the loop stops until `wake`.
@@ -736,8 +973,6 @@ export function Globe({ countries, selected, onPick }: {
     // between the summary and the nodes. A press on the globe turns it or picks
     // a country; it is not a throw of food into the pond behind.
     <div
-      data-pond-ignore=""
-      data-sky-ignore=""
       // The same box as Regions.tsx's stand-in (GLOBE_BOX), so nothing moves as it loads.
       className="relative mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]"
     >
@@ -795,7 +1030,7 @@ function GlobeTip({
       ref={ref}
       style={{ left, top: y, visibility: w ? "visible" : "hidden" }}
       className={cn(
-        "pointer-events-none absolute z-10 -translate-x-1/2 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm",
+        "glass-popover pointer-events-none absolute z-10 -translate-x-1/2 rounded-xl px-2.5 py-1.5 text-xs whitespace-nowrap",
         below ? "translate-y-3" : "-translate-y-[calc(100%+12px)]",
       )}
     >

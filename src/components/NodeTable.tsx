@@ -101,11 +101,11 @@ export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen, s
 }) {
   const columns = ping ? COLUMNS_PING : COLUMNS_NO_PING
   return (
-    <Card className="flex-col overflow-x-auto bg-card">
+    <Card className="flex-col overflow-x-auto">
       {/* A table to a screen reader as well, so each figure is read with its
           column's name; drawn as a grid, which a <table> would not allow. */}
       <div role="table" aria-label="节点列表" className={ping ? "min-w-[75rem]" : "min-w-[66rem]"}>
-        <div role="row" className={cn(columns, "border-b px-5 py-2.5 text-xs text-muted-foreground")}>
+        <div role="row" className={cn(columns, "border-b bg-foreground/[0.03] px-5 py-3 text-xs font-medium text-muted-foreground dark:bg-white/[0.03]")}>
           <SortHeader label="节点" sortKey="name" activeSort={sort} asc onSort={onSort} />
           <span role="columnheader">状态</span>
           <SortHeader label="CPU" sortKey="cpu" activeSort={sort} onSort={onSort} />

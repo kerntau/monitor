@@ -31,7 +31,7 @@ export function TipLayer() {
     box.setAttribute("role", "tooltip")
     box.id = "page-tip"
     box.className =
-      "fixed top-0 left-0 z-50 max-w-80 rounded-md border bg-popover px-2 py-1 text-xs text-foreground shadow-sm whitespace-pre-line"
+      "glass-popover fixed top-0 left-0 z-50 max-w-80 rounded-xl px-2.5 py-1.5 text-xs text-foreground whitespace-pre-line"
     box.hidden = true
     document.body.append(box)
 

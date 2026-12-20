@@ -10,9 +10,8 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
-      data-sky-ignore=""
       className={cn(
-        "flex rounded-xl border text-card-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04)]",
+        "glass-card flex rounded-2xl text-card-foreground",
         className
       )}
       {...props}

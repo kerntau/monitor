@@ -29,23 +29,21 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-xs text-muted-foreground">{label}</span>
-        <span className={cn("tnum text-xs font-medium", hot && "text-hot", warned && "text-warn")}>
+        <span className="truncate text-[11px] text-muted-foreground">{label}</span>
+        <span className={cn("tnum text-[13px] font-semibold tracking-tight", hot && "text-hot", warned && "text-warn")}>
           {pct === null ? empty : formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
         </span>
       </div>
-      {/* Moved rather than resized: a transform eases on the compositor, where
-          a width would lay the page out again on every frame of every bar's
-          ease, each push. A full-length bar slid left out of the track, rather
-          than one scaled down, so its leading end keeps its round cap; the
-          track's own rounding clips the other end. */}
-      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="meter-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={cn("h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none", hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground")}
+          className={cn(
+            "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
+            hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/80",
+          )}
           style={{ transform: `translateX(${filled - 100}%)` }}
         />
       </div>
-      <div className="tnum mt-1.5 truncate text-xs text-muted-foreground">{foot}</div>
+      <div className="tnum mt-1.5 truncate text-[11px] text-muted-foreground/90">{foot}</div>
     </div>
   )
 })

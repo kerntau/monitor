@@ -94,8 +94,10 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
 
   return (
     <>
+      <div className="mb-1 h-px w-full bg-[linear-gradient(90deg,transparent,var(--border),transparent)]" aria-hidden />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h2 className="flex items-baseline gap-2 text-base font-medium">
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+          <span className="h-3.5 w-[2px] rounded-full bg-marker/80" aria-hidden />
           节点
           <span className="tnum text-sm font-normal text-muted-foreground">
             {shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}
@@ -111,7 +113,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             ref={groupStripRef}
             role="group"
             aria-label="分组"
-            className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="glass-pill flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-xl p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map(([value, label, count]) => (
               <button
@@ -121,8 +123,8 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                 aria-pressed={group === value}
                 onClick={() => onFilters({ ...filters, group: value, region: null })}
                 className={cn(
-                  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset max-sm:h-9",
-                  group === value ? "bg-card font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm transition-all outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset max-sm:h-9",
+                  group === value ? "bg-foreground/10 font-medium text-foreground shadow-xs dark:bg-white/15" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
@@ -138,7 +140,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             type="button"
             onClick={() => onFilters({ ...filters, region: null })}
             data-tip="清除地区筛选"
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3"
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-marker/55 bg-marker/12 px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:border-marker focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3"
           >
             <Flag code={filters.region} named className="h-2.5 w-3.5 rounded-[2px]" />
             {countryName(filters.region)}
@@ -157,9 +159,9 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                   aria-pressed={on}
                   onClick={() => onFilters({ ...filters, status: on ? null : key })}
                   className={cn(
-                    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3",
+                    "glass-pill inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3",
                     on
-                      ? "border-foreground/50 bg-secondary text-foreground"
+                      ? "!border-ring font-medium text-foreground"
                       : "text-muted-foreground hover:border-ring hover:text-foreground",
                   )}
                 >

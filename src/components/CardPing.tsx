@@ -286,7 +286,7 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
             className="h-full min-w-0 flex-1 pr-px"
             data-tip={`${hhmm(line.start + i * step)} · ${v === undefined ? "无数据" : ms(v)}`}
           >
-            <span className={cn("block h-full w-full rounded-[1px]", shade(v, line.typical))} />
+            <span className={cn("block h-full w-full rounded-[2px]", shade(v, line.typical))} />
           </span>
         ))}
       </span>
@@ -344,7 +344,7 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
   if (entry && !entry.failed && lines.length === 0) return <div ref={box} />
   const clickable = !!onOpen && lines.length > 0
   return (
-    <div ref={box} className="mt-3 border-t pt-2">
+    <div ref={box} className="mt-3 border-t border-border/70 pt-2.5">
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}

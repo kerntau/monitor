@@ -5,9 +5,9 @@ import { GridIcon, RowsIcon, SearchIcon, SortIcon } from "@/components/icons"
 
 import { SORTS, type SortKey } from "@/lib/filter"
 
-// One look for both controls, at the height of the group tabs beside them.
+// 统一玻璃输入框与排序按钮外观
 const FIELD =
-  "h-10 rounded-lg border bg-card text-base sm:h-[34px] outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
+  "glass-pill h-10 rounded-xl text-base sm:h-[34px] outline-none transition-all hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
 
 /**
  * Search and order, at the end of the row the group tabs are on. Deliberately
@@ -104,7 +104,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
       </ChoiceMenu>
       {/* Cards or a table. The table needs a laptop's width to be worth it, so a
           phone is not offered it. */}
-      <div role="group" aria-label="显示方式" className="hidden h-[34px] items-center gap-0.5 rounded-lg bg-secondary/70 p-0.5 xl:flex">
+      <div role="group" aria-label="显示方式" className="glass-pill hidden h-[34px] items-center gap-0.5 rounded-xl p-0.5 xl:flex">
         {([["cards", "卡片", GridIcon], ["table", "列表", RowsIcon]] as const).map(([value, label, Icon]) => (
           <button
             key={value}
@@ -112,8 +112,8 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             aria-label={label}
             aria-pressed={view === value}
             onClick={() => onView(value)}
-            className={`inline-flex size-[30px] items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
-              view === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+            className={`inline-flex size-[28px] items-center justify-center rounded-lg transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
+              view === value ? "bg-foreground/10 text-foreground shadow-xs dark:bg-white/15" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Icon className="size-4" />

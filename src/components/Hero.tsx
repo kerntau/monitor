@@ -50,12 +50,10 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
   return <Figure text={format(useRoll(value))} className={className} />
 }
 
-// `data-roll`: the scenes behind the head of the page re-measure what lies over
-// them once the figure settles, not on each of its frames (lib/pond.ts).
 function Figure({ text, className }: { text: string; className?: string }) {
   const at = text.lastIndexOf(" ")
   return (
-    <span data-roll="" className={cn("tnum whitespace-nowrap", className)}>
+    <span className={cn("tnum whitespace-nowrap", className)}>
       {at < 0 ? text : text.slice(0, at)}
       {at >= 0 && <span className="ml-1 text-[0.5em] font-normal text-muted-foreground">{text.slice(at + 1)}</span>}
     </span>
@@ -149,36 +147,36 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
   if (!paths) {
     return (
       <div className="mt-4">
-        <div className="flex h-10 items-end sm:h-14">
-          <div className="w-full border-t border-dashed border-muted-foreground/40" />
+        <div className="flex h-10 items-end sm:h-12">
+          <div className="w-full border-t border-dashed border-muted-foreground/35" />
         </div>
-        <div className="mt-1 text-[11px] text-muted-foreground">正在记录最近十分钟的网速…</div>
+        <div className="mt-1.5 text-[11px] text-muted-foreground">正在记录最近十分钟的网速…</div>
       </div>
     )
   }
   return (
     <div className="mt-4">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-10 w-full sm:h-14" aria-hidden>
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-10 w-full sm:h-12" aria-hidden>
         <defs>
           <linearGradient id="wake-rx" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--rx)" stopOpacity="0.28" />
+            <stop offset="0" stopColor="var(--rx)" stopOpacity="0.26" />
             <stop offset="1" stopColor="var(--rx)" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="wake-tx" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--tx)" stopOpacity="0.2" />
+            <stop offset="0" stopColor="var(--tx)" stopOpacity="0.18" />
             <stop offset="1" stopColor="var(--tx)" stopOpacity="0" />
           </linearGradient>
         </defs>
         <path d={paths.rxArea} fill="url(#wake-rx)" />
         <path d={paths.txArea} fill="url(#wake-tx)" />
-        <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
         <path d={paths.txCurve} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
+      <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
         <span>十分钟前</span>
         <span className="inline-flex items-center gap-3">
-          <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 rounded-full bg-rx" />下行</span>
-          <span className="inline-flex items-center gap-1"><span className="h-0 w-3 border-t-[1.5px] border-dashed border-tx" />上行</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-3 rounded-full bg-rx" />下行</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-0 w-3 border-t-[1.5px] border-dashed border-tx" />上行</span>
           <span>现在</span>
         </span>
       </div>
@@ -186,16 +184,22 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
   )
 })
 
-/** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, wide = false, row = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
+/** Bento 总览指标小卡：标题、主数字、次要说明。 */
+/** Bento 总览指标小卡：标题、微索引序号、主数字、次要说明。 */
+function Stat({ index, label, children, foot, wide = false, row = false }: { index: string; label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
   return (
-    // Two to a row on a phone; above it all in one row, a hairline between each.
-    // `wide` takes a share and a half, for a figure that is two figures; `row`
-    // a phone's whole row and an even share above it.
-    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "col-span-2 sm:flex-[1.5]" : row ? "col-span-2 sm:flex-1" : "sm:flex-1")}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5">{children}</dd>
-      {foot && <dd className="tnum mt-1 truncate text-xs text-muted-foreground">{foot}</dd>}
+    <div
+      className={cn(
+        "glass-card glass-card-interactive glass-edge-glow min-w-0 overflow-hidden rounded-xl px-3.5 py-3 transition-colors duration-200",
+        wide ? "col-span-2 sm:col-span-2" : row ? "col-span-2 sm:col-span-1" : "col-span-1",
+      )}
+    >
+      <dt className="flex items-center justify-between gap-2 text-[11px] font-medium tracking-wide text-muted-foreground">
+        <span className="truncate">{label}</span>
+        <span className="tnum text-[10px] font-normal tracking-wider opacity-45" aria-hidden>{index}</span>
+      </dt>
+      <dd className="mt-1.5 text-base/tight font-semibold tracking-tight sm:text-[17px]/tight">{children}</dd>
+      {foot && <dd className="tnum mt-1.5 truncate text-[11px] text-muted-foreground">{foot}</dd>}
     </div>
   )
 }
@@ -265,19 +269,23 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const missing = [...new Set([...spend.missing, ...left.missing])]
 
   return (
-    <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
-          <span className={cn("size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
-          <span>
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+        <span className="glass-pill inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-xs">
+          <span className="relative flex size-2 items-center justify-center">
+            <span className={cn("live-pulse absolute inline-flex size-full rounded-full", offline.length ? "bg-hot" : "bg-online")} />
+            <span className={cn("relative inline-flex size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
+          </span>
+          <span className="font-medium">
             <span className="tnum text-foreground">{online.length}</span>
-            <span className="tnum"> / {nodes.length}</span> 台在线
+            <span className="tnum text-muted-foreground"> / {nodes.length}</span>
+            <span className="ml-1 text-muted-foreground">台在线</span>
             {offline.length > 0 && <span className="text-hot"> · {offline.length} 台离线</span>}
           </span>
         </span>
         {busiest?.metrics && (
-          <span className="flex min-w-0 max-w-full items-baseline gap-1">
-            <span className="shrink-0">CPU 最高</span>
+          <span className="glass-pill inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-3 text-xs">
+            <span className="shrink-0 text-muted-foreground">CPU 峰值</span>
             {onOpen ? (
               <button
                 type="button"
@@ -293,53 +301,64 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
                 onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, busiest.id, "resources") }}
                 onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(busiest.id, "resources") }}
                 onClick={() => onOpen(busiest.id)}
-                className="min-w-0 max-w-[16rem] cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
+                className="min-w-0 max-w-[14rem] cursor-pointer truncate rounded-xs font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
                 data-tip={`查看 ${busiest.name} 详情`}
               >
                 {busiest.name}
               </button>
             ) : (
-              <span className="min-w-0 max-w-[16rem] truncate text-foreground">{busiest.name}</span>
+              <span className="min-w-0 max-w-[14rem] truncate font-medium text-foreground">{busiest.name}</span>
             )}
-            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= 90 && "text-hot")}>{pct(busiest.metrics.cpu.toFixed(1))}</span>
+            <span className={cn("tnum shrink-0 font-semibold", busiest.metrics.cpu >= 90 ? "text-hot" : "text-foreground/85")}>{pct(busiest.metrics.cpu.toFixed(1))}</span>
           </span>
         )}
-      </p>
-
-      <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
-        {[
-          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
-          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
-        ].map(({ label, value, Icon, tone }) => (
-          <div key={label}>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Icon className={cn("size-3.5", tone)} />
-              实时{label}
-            </div>
-            <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-medium tracking-tight sm:text-5xl/none" />
-          </div>
-        ))}
       </div>
-      <Wake series={history} />
 
-      {/* Tighter on a phone, where the overview, the globe and the chips all
-          come before the first card. */}
-      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:col-span-1 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
+      <div className="glass-panel glass-edge-glow overflow-hidden rounded-2xl p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap gap-x-10 gap-y-4">
+            {[
+              { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
+              { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
+            ].map(({ label, value, Icon, tone }) => (
+              <div key={label} className="min-w-[8.5rem]">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Icon className={cn("size-3.5", tone)} />
+                  实时{label}
+                </div>
+                <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-semibold tracking-tight sm:text-[2.5rem]/none" />
+              </div>
+            ))}
+          </div>
+          <div className="hidden shrink-0 items-center gap-2 rounded-full border border-border/70 bg-background/40 px-2.5 py-1 text-[10px] tracking-[0.14em] text-muted-foreground sm:inline-flex" aria-hidden>
+            <span className="inline-flex h-2.5 items-end gap-[2px]">
+              <span className="eq-bar h-full w-[2px] rounded-full bg-rx" style={{ animationDelay: "0ms" }} />
+              <span className="eq-bar h-full w-[2px] rounded-full bg-online" style={{ animationDelay: "280ms" }} />
+              <span className="eq-bar h-full w-[2px] rounded-full bg-tx" style={{ animationDelay: "560ms" }} />
+            </span>
+            <span className="tnum uppercase">LIVE · 10M</span>
+          </div>
+        </div>
+        <Wake series={history} />
+      </div>
+
+      <dl className={cn("grid grid-cols-2 gap-3", cost ? "sm:grid-cols-5" : "sm:grid-cols-3")}>
+        <Stat index="01" wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
           <span className="tnum whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>
-          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
+          <span className="tnum ml-2.5 whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
         </Stat>
         {cost && (
-          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+          <Stat index="02" label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat index="03" label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
         <Stat
+          index={cost ? "04" : "02"}
           row
           label="最近到期"
           foot={
@@ -370,7 +389,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       </dl>
 
       {cost && (spend.count > 0 || left.count > 0) && (
-        <p className="tnum mt-5 text-[11px] text-muted-foreground">
+        <p className="tnum text-[11px] text-muted-foreground/90">
           汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
           {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
         </p>
@@ -408,17 +427,7 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
       // A landmark, so the overview is found and skipped like the list below it.
       aria-label="概览"
       className={cn(
-        // One bottom padding for both scenes: room for the realm's graveyard
-        // under the globe, and open water below the figures for the pond.
-        // Switching scene then moves nothing on the page, where a padding
-        // eased between two values laid the whole list out again on every
-        // frame of the switch. 144px from lg: the graves stand up to an
-        // eighth of the head's height above its horizon, and at 1024, where
-        // the stats wrap onto a second row, 128px left the exchange-rate line
-        // standing on the first gravestone. Less on a phone, whose graveyard
-        // is a third the height and where every pixel puts the first card
-        // further down.
-        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-6 px-4 pt-4 pb-8 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
+        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-6 px-4 pt-6 pb-8 sm:gap-y-10 sm:px-6 sm:pt-8 sm:pb-10 lg:pb-12 xl:gap-x-14",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}
     >

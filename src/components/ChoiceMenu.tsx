@@ -94,7 +94,7 @@ export function ChoiceMenu<T extends string>({
   }
 
   return (
-    <div ref={root} data-pond-ignore="" data-sky-ignore="" className="relative">
+    <div ref={root} className="relative">
       <button
         ref={button}
         type="button"
@@ -124,7 +124,7 @@ export function ChoiceMenu<T extends string>({
           aria-label={label}
           onKeyDown={onMenuKey}
           className={cn(
-            "absolute top-[calc(100%+8px)] right-0 z-30 max-h-[min(24rem,65svh)] w-40 overflow-y-auto rounded-xl border bg-popover p-1 shadow-[0_10px_30px_rgb(0_0_0/0.12)]",
+            "glass-popover absolute top-[calc(100%+8px)] right-0 z-30 max-h-[min(24rem,65svh)] w-44 overflow-y-auto rounded-2xl p-1.5",
             menuClassName,
           )}
         >
@@ -145,8 +145,8 @@ export function ChoiceMenu<T extends string>({
                 onPick(item.value, { x: box.left + box.width / 2, y: box.top + box.height / 2 })
               }}
               className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-[3px] focus-visible:ring-focus",
-                value === item.value ? "text-foreground" : "text-muted-foreground",
+                "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-[3px] focus-visible:ring-focus",
+                value === item.value ? "font-medium text-foreground" : "text-muted-foreground",
               )}
             >
               {item.Icon && <item.Icon className="size-4" />}

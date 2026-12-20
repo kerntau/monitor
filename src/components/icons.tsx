@@ -39,56 +39,6 @@ const Dot = ({ x, y, r = 1.15 }: { x: number; y: number; r?: number }) => (
   <circle cx={x} cy={y} r={r} fill="currentColor" stroke="none" />
 )
 
-/** A ghost: a dome with a hem of three scallops, two dots for eyes. The realm is out. */
-export const GhostIcon = memo(function GhostIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <g transform="translate(0 -0.25)">
-        <path d="M6 19.5V11a6 6 0 0 1 12 0v8.5l-2-1.6-2 1.6-2-1.6-2 1.6-2-1.6Z" />
-        <Dot x={9.8} y={11.2} r={1.05} />
-        <Dot x={14.2} y={11.2} r={1.05} />
-      </g>
-    </Icon>
-  )
-})
-
-/** The same ghost, struck through: the realm is put away. */
-export const GhostOffIcon = memo(function GhostOffIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <path d="M7.6 6.7A6 6 0 0 1 18 11v4.2M18 19.5l-2-1.6-2 1.6-2-1.6-2 1.6-2-1.6-2 1.6V11c0-.9.2-1.7.5-2.5" />
-      <path d="m3.5 3.5 17 17" />
-    </Icon>
-  )
-})
-
-/** A koi from above, tail swept to one side: the pond is out. */
-export const KoiIcon = memo(function KoiIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <g transform="translate(1.4 -0.2)">
-        <path d="M4.5 12.2c2.6-4.4 8.2-5.7 12.1-2.6 1 .8 1.8 1.7 2.4 2.6-.6.9-1.4 1.8-2.4 2.6-3.9 3.1-9.5 1.8-12.1-2.6Z" />
-        <path d="M4.5 12.2 2.2 9.6M4.5 12.2l-2.3 2.7" />
-        <path d="M11 9.3c.8 1.7.8 4 0 5.8" opacity={0.55} />
-        <Dot x={16.3} y={11.5} r={0.95} />
-      </g>
-    </Icon>
-  )
-})
-
-/** The same koi, struck through: the pond is put away. */
-export const KoiOffIcon = memo(function KoiOffIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <g transform="translate(0.65 0)">
-        <path d="M7.4 8.4c2.9-1.5 6.5-1.2 9.2 1.2 1 .8 1.8 1.7 2.4 2.6-.5.7-1 1.4-1.7 2M13.8 16.7c-3.3.7-7-.6-9.3-4.5.7-1.2 1.6-2.2 2.6-3" />
-        <path d="M4.5 12.2 2.2 9.6M4.5 12.2l-2.3 2.7" />
-        <path d="m3.5 3.5 17 17" />
-      </g>
-    </Icon>
-  )
-})
-
 /** A sun ringed with dots rather than rays. */
 export const SunIcon = memo(function SunIcon(p: Props) {
   return (
