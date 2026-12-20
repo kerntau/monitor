@@ -64,16 +64,6 @@ export const MoonIcon = memo(function MoonIcon(p: Props) {
   )
 })
 
-/** A disc half dark, half light: follow the system. */
-export const AutoIcon = memo(function AutoIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <circle cx={12} cy={12} r={7.5} />
-      <path d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="currentColor" stroke="none" />
-    </Icon>
-  )
-})
-
 /** A doorway with an arrow going in: sign in, or the panel. */
 export const DoorIcon = memo(function DoorIcon(p: Props) {
   return (
@@ -133,15 +123,6 @@ export const SearchIcon = memo(function SearchIcon(p: Props) {
   )
 })
 
-/** Up and down: an order to pick. */
-export const SortIcon = memo(function SortIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4" />
-    </Icon>
-  )
-})
-
 /** Four tiles: the cards. */
 export const GridIcon = memo(function GridIcon(p: Props) {
   return (
@@ -182,15 +163,6 @@ export const ServerIcon = memo(function ServerIcon(p: Props) {
       <rect x="4.5" y="4.5" width="15" height="6" rx="1.5" />
       <rect x="4.5" y="13.5" width="15" height="6" rx="1.5" />
       <path d="M8 7.5h.01M8 16.5h.01" />
-    </Icon>
-  )
-})
-
-/** A small check, for the chosen item of a menu. */
-export const CheckIcon = memo(function CheckIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <path d="m5.5 12.5 4 4 9-9" />
     </Icon>
   )
 })

@@ -377,8 +377,8 @@ function useTheme(mode: Config["color_mode"] | null) {
  * button and nothing else, so the frame the view transition waits on stays short.
  */
 function ThemeSwitch({ mode }: { mode: Config["color_mode"] | null }) {
-  const [, choice, pick] = useTheme(mode)
-  return <ThemeMenu choice={choice} onPick={pick} />
+  const [dark, , pick] = useTheme(mode)
+  return <ThemeMenu dark={dark} onToggle={() => pick(dark ? "light" : "dark")} />
 }
 
 export default function App() {
