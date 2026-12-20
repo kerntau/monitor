@@ -76,24 +76,15 @@ export function Regions({ nodes, selected, onPick }: {
   return (
     <div className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
       <div className="relative flex w-full items-center justify-center">
-        {/* 外围极简精密轨道装饰环与微坐标准星 */}
+        {/* 极简柔和轨道环 */}
         <svg
           aria-hidden
           viewBox="0 0 320 320"
-          className="orbit-ring pointer-events-none absolute hidden size-[19.8rem] text-foreground/15 lg:block"
+          className="orbit-ring pointer-events-none absolute hidden size-[19.8rem] text-foreground/10 lg:block"
         >
-          <circle cx="160" cy="160" r="154" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="2 7" />
-          <circle cx="160" cy="6" r="2.2" fill="var(--marker)" opacity="0.75" />
-          <circle cx="160" cy="314" r="1.6" fill="var(--tx)" opacity="0.6" />
+          <circle cx="160" cy="160" r="154" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="2 8" />
+          <circle cx="160" cy="6" r="1.8" fill="currentColor" opacity="0.65" />
         </svg>
-        <span
-          aria-hidden
-          className="tnum pointer-events-none absolute top-0 left-3 hidden text-[10px] tracking-[0.18em] text-muted-foreground/55 uppercase lg:inline"
-        >
-          GLOBAL · {regions.length} REGIONS
-        </span>
-        <span aria-hidden className="pointer-events-none absolute top-0 right-3 hidden font-mono text-xs text-muted-foreground/35 lg:inline">+</span>
-        <span aria-hidden className="pointer-events-none absolute bottom-0 left-3 hidden font-mono text-xs text-muted-foreground/35 lg:inline">+</span>
         <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
           <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
         </Suspense>

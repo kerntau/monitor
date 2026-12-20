@@ -97,7 +97,6 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
       <div className="mb-1 h-px w-full bg-[linear-gradient(90deg,transparent,var(--border),transparent)]" aria-hidden />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-          <span className="h-3.5 w-[2px] rounded-full bg-marker/80" aria-hidden />
           节点
           <span className="tnum text-sm font-normal text-muted-foreground">
             {shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}

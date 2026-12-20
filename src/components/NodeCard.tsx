@@ -104,7 +104,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
       className={cn(
         "tnum shrink-0 gap-1.5 font-medium",
         tone === "online"
-          ? "border-online/25 bg-online/10 text-online"
+          ? "border-border/90 bg-foreground/[0.04] text-foreground/90"
           : tone === "offline"
             ? "border-hot/25 bg-hot/10 text-hot"
             : "border-border bg-secondary/70 text-muted-foreground",

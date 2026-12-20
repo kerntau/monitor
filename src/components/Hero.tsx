@@ -185,19 +185,16 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
 })
 
 /** Bento 总览指标小卡：标题、主数字、次要说明。 */
-/** Bento 总览指标小卡：标题、微索引序号、主数字、次要说明。 */
-function Stat({ index, label, children, foot, wide = false, row = false }: { index: string; label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
+/** Bento 总览指标小卡：标题、主数字、次要说明。 */
+function Stat({ label, children, foot, wide = false, row = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
   return (
     <div
       className={cn(
-        "glass-card glass-card-interactive glass-edge-glow min-w-0 overflow-hidden rounded-xl px-3.5 py-3 transition-colors duration-200",
+        "glass-card glass-card-interactive glass-edge-glow min-w-0 overflow-hidden rounded-xl px-4 py-3.5 transition-colors duration-200",
         wide ? "col-span-2 sm:col-span-2" : row ? "col-span-2 sm:col-span-1" : "col-span-1",
       )}
     >
-      <dt className="flex items-center justify-between gap-2 text-[11px] font-medium tracking-wide text-muted-foreground">
-        <span className="truncate">{label}</span>
-        <span className="tnum text-[10px] font-normal tracking-wider opacity-45" aria-hidden>{index}</span>
-      </dt>
+      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1.5 text-base/tight font-semibold tracking-tight sm:text-[17px]/tight">{children}</dd>
       {foot && <dd className="tnum mt-1.5 truncate text-[11px] text-muted-foreground">{foot}</dd>}
     </div>
@@ -330,35 +327,34 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
               </div>
             ))}
           </div>
-          <div className="hidden shrink-0 items-center gap-2 rounded-full border border-border/70 bg-background/40 px-2.5 py-1 text-[10px] tracking-[0.14em] text-muted-foreground sm:inline-flex" aria-hidden>
+          <div className="hidden shrink-0 items-center gap-2 rounded-full border border-border/80 bg-foreground/[0.04] px-2.5 py-1 text-[10px] tracking-[0.12em] text-muted-foreground sm:inline-flex" aria-hidden>
             <span className="inline-flex h-2.5 items-end gap-[2px]">
-              <span className="eq-bar h-full w-[2px] rounded-full bg-rx" style={{ animationDelay: "0ms" }} />
+              <span className="eq-bar h-full w-[2px] rounded-full bg-foreground/65" style={{ animationDelay: "0ms" }} />
               <span className="eq-bar h-full w-[2px] rounded-full bg-online" style={{ animationDelay: "280ms" }} />
-              <span className="eq-bar h-full w-[2px] rounded-full bg-tx" style={{ animationDelay: "560ms" }} />
+              <span className="eq-bar h-full w-[2px] rounded-full bg-foreground/45" style={{ animationDelay: "560ms" }} />
             </span>
-            <span className="tnum uppercase">LIVE · 10M</span>
+            <span className="tnum uppercase">LIVE</span>
           </div>
         </div>
         <Wake series={history} />
       </div>
 
       <dl className={cn("grid grid-cols-2 gap-3", cost ? "sm:grid-cols-5" : "sm:grid-cols-3")}>
-        <Stat index="01" wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
+        <Stat wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
           <span className="tnum whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>
           <span className="tnum ml-2.5 whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
         </Stat>
         {cost && (
-          <Stat index="02" label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat index="03" label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
         <Stat
-          index={cost ? "04" : "02"}
           row
           label="最近到期"
           foot={

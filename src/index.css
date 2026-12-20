@@ -46,37 +46,37 @@
 
 .dark {
   color-scheme: dark;
-  --background: #07090f;
-  --foreground: #f4f6fa;
-  --card: rgb(20 24 36 / 52%);
-  --card-foreground: #f4f6fa;
-  --popover: rgb(18 22 33 / 74%);
-  --primary: #f4f6fa;
-  --primary-foreground: #07090f;
-  --secondary: rgb(255 255 255 / 7%);
-  --secondary-foreground: #f4f6fa;
-  --muted: rgb(255 255 255 / 9%);
-  --muted-foreground: #96a0b5;
-  --accent: rgb(255 255 255 / 11%);
-  --accent-foreground: #f4f6fa;
-  --border: rgb(255 255 255 / 10%);
-  --ring: rgb(56 189 248 / 42%);
-  --hot: #fb7185;
-  --destructive: #fb7185;
-  --warn: #fbbf24;
-  --online: #34d399;
-  --offline: #68738a;
-  --ink: #e2e8f0;
-  --rx: #38bdf8;
-  --tx: #818cf8;
-  --chart-1: #38bdf8;
-  --chart-2: #818cf8;
-  --chart-3: #fbbf24;
-  --chart-4: #34d399;
-  --chart-5: #c084fc;
-  --globe: #0e1320;
-  --globe-land: #cbd5e1;
-  --marker: #38bdf8;
+  --background: #09090b;
+  --foreground: #ededef;
+  --card: rgb(26 26 30 / 62%);
+  --card-foreground: #ededef;
+  --popover: rgb(24 24 28 / 86%);
+  --primary: #f4f4f5;
+  --primary-foreground: #09090b;
+  --secondary: rgb(255 255 255 / 6%);
+  --secondary-foreground: #ededef;
+  --muted: rgb(255 255 255 / 8%);
+  --muted-foreground: #9696a0;
+  --accent: rgb(255 255 255 / 9%);
+  --accent-foreground: #ededef;
+  --border: rgb(255 255 255 / 8%);
+  --ring: rgb(255 255 255 / 22%);
+  --hot: #f47284;
+  --destructive: #f47284;
+  --warn: #e5b869;
+  --online: #4ade80;
+  --offline: #686872;
+  --ink: #e4e4e7;
+  --rx: #7dd3fc;
+  --tx: #a5b4fc;
+  --chart-1: #7dd3fc;
+  --chart-2: #a5b4fc;
+  --chart-3: #e5b869;
+  --chart-4: #4ade80;
+  --chart-5: #c4b5fd;
+  --globe: #141418;
+  --globe-land: #d4d4d8;
+  --marker: #e4e4e7;
 }
 
 @theme inline {
@@ -148,7 +148,7 @@
   word-spacing: -0.25em;
 }
 
-/* 极简轻薄环境底景：极淡冷雾光感 + 极微弱建筑感大网格，衬托轻雾磨砂而不抢眼 */
+/* 纯净极简环境底景：浅色柔和云雾，深色纯粹石墨黑 + 顶部极克制月光银雾（无脏青蓝、无花哨网格） */
 .glass-backdrop {
   position: fixed;
   inset: 0;
@@ -156,167 +156,137 @@
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 68% 48% at 18% 0%, rgb(148 163 184 / 15%), transparent 68%),
-    radial-gradient(ellipse 58% 44% at 84% 6%, rgb(186 214 248 / 20%), transparent 65%),
-    linear-gradient(180deg, #f5f7fb 0%, #f0f3f9 100%);
+    radial-gradient(ellipse 68% 45% at 50% -8%, rgb(203 213 225 / 32%), transparent 68%),
+    linear-gradient(180deg, #f6f7fa 0%, #f1f3f7 100%);
 }
 .dark .glass-backdrop {
   background:
-    radial-gradient(ellipse 64% 46% at 20% 0%, rgb(56 189 248 / 9%), transparent 68%),
-    radial-gradient(ellipse 58% 44% at 82% 8%, rgb(129 140 248 / 8%), transparent 66%),
-    linear-gradient(180deg, #080a10 0%, #06080d 100%);
-}
-.glass-backdrop::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px);
-  background-size: 64px 64px;
-  -webkit-mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, #000 10%, transparent 78%);
-  mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, #000 10%, transparent 78%);
-}
-.dark .glass-backdrop::before {
-  background-image:
-    linear-gradient(to right, rgb(255 255 255 / 3.5%) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 3.5%) 1px, transparent 1px);
+    radial-gradient(ellipse 72% 46% at 50% -10%, rgb(255 255 255 / 5.5%), transparent 66%),
+    radial-gradient(ellipse 46% 36% at 78% 12%, rgb(161 161 170 / 4%), transparent 64%),
+    linear-gradient(180deg, #0b0b0e 0%, #09090b 55%, #070709 100%);
 }
 
 /* 吸顶简约玻璃顶栏 */
 .glass-nav {
-  background: rgb(248 250 253 / 68%);
+  background: rgb(248 249 252 / 72%);
   border-bottom: 1px solid rgb(15 23 42 / 6%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+.dark .glass-nav {
+  background: rgb(11 11 14 / 72%);
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+}
+
+/* 轻薄玻璃面板（Hero 主吞吐面板） */
+.glass-panel {
+  background: rgb(255 255 255 / 64%);
+  border: 1px solid rgb(15 23 42 / 7%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 80%),
+    0 2px 12px -6px rgb(15 23 42 / 5%);
   -webkit-backdrop-filter: blur(16px) saturate(135%);
   backdrop-filter: blur(16px) saturate(135%);
 }
-.dark .glass-nav {
-  background: rgb(9 11 16 / 62%);
-  border-bottom: 1px solid rgb(255 255 255 / 7%);
+.dark .glass-panel {
+  background: linear-gradient(180deg, rgb(32 32 37 / 58%) 0%, rgb(22 22 26 / 54%) 100%);
+  border: 1px solid rgb(255 255 255 / 8%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 9%),
+    0 12px 32px -20px rgb(0 0 0 / 70%);
 }
 
-/* 轻薄玻璃面板 */
-.glass-panel {
-  background: rgb(255 255 255 / 54%);
+/* 简约轻薄玻璃卡片（节点卡、Bento 指标卡、表格、详情容器） */
+.glass-card {
+  background: rgb(255 255 255 / 66%);
   border: 1px solid rgb(15 23 42 / 7%);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 70%),
-    0 2px 12px -6px rgb(15 23 42 / 6%);
+    inset 0 1px 0 rgb(255 255 255 / 82%),
+    0 1px 6px -2px rgb(15 23 42 / 4%);
   -webkit-backdrop-filter: blur(14px) saturate(130%);
   backdrop-filter: blur(14px) saturate(130%);
 }
-.dark .glass-panel {
-  background: rgb(255 255 255 / 3.5%);
-  border: 1px solid rgb(255 255 255 / 8%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
-}
-
-/* 简约轻薄玻璃卡片 */
-.glass-card {
-  background: rgb(255 255 255 / 56%);
-  border: 1px solid rgb(15 23 42 / 7%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 75%),
-    0 1px 6px -2px rgb(15 23 42 / 5%);
-  -webkit-backdrop-filter: blur(12px) saturate(125%);
-  backdrop-filter: blur(12px) saturate(125%);
-}
 .dark .glass-card {
-  background: rgb(255 255 255 / 3.5%);
-  border: 1px solid rgb(255 255 255 / 8%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+  background: linear-gradient(180deg, rgb(29 29 34 / 58%) 0%, rgb(21 21 25 / 52%) 100%);
+  border: 1px solid rgb(255 255 255 / 7.5%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 8px 24px -18px rgb(0 0 0 / 65%);
 }
 .glass-card-interactive:hover {
-  background: rgb(255 255 255 / 74%);
+  background: rgb(255 255 255 / 82%);
   border-color: rgb(15 23 42 / 14%);
 }
 .dark .glass-card-interactive:hover {
-  background: rgb(255 255 255 / 5.5%);
-  border-color: rgb(255 255 255 / 15%);
+  background: linear-gradient(180deg, rgb(38 38 44 / 68%) 0%, rgb(26 26 31 / 62%) 100%);
+  border-color: rgb(255 255 255 / 14%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 13%),
+    0 10px 28px -18px rgb(0 0 0 / 75%);
 }
 
 /* 离线轻提示玻璃态 */
 .glass-card-hot {
-  background: rgb(255 245 247 / 64%);
+  background: rgb(255 245 247 / 70%);
   border-color: rgb(225 29 72 / 22%);
 }
 .dark .glass-card-hot {
-  background: rgb(251 113 133 / 5%);
-  border-color: rgb(251 113 133 / 22%);
+  background: linear-gradient(180deg, rgb(52 24 30 / 48%) 0%, rgb(26 20 24 / 52%) 100%);
+  border-color: rgb(244 114 132 / 24%);
 }
 
 /* 简约玻璃胶囊与输入框 */
 .glass-pill {
-  background: rgb(255 255 255 / 56%);
+  background: rgb(255 255 255 / 66%);
   border: 1px solid rgb(15 23 42 / 8%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%);
-  -webkit-backdrop-filter: blur(10px) saturate(125%);
-  backdrop-filter: blur(10px) saturate(125%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
 }
 .dark .glass-pill {
-  background: rgb(255 255 255 / 4%);
-  border: 1px solid rgb(255 255 255 / 9%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+  background: rgb(28 28 33 / 62%);
+  border: 1px solid rgb(255 255 255 / 8.5%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
 }
 
 /* 简约浮层磨砂玻璃（菜单与提示） */
 .glass-popover {
-  background: rgb(255 255 255 / 80%);
+  background: rgb(255 255 255 / 86%);
   border: 1px solid rgb(15 23 42 / 8%);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 85%),
+    inset 0 1px 0 rgb(255 255 255 / 90%),
     0 10px 28px -12px rgb(15 23 42 / 14%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
 }
 .dark .glass-popover {
-  background: rgb(16 19 27 / 78%);
+  background: rgb(24 24 29 / 86%);
   border: 1px solid rgb(255 255 255 / 11%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 10%),
-    0 14px 32px -12px rgb(0 0 0 / 60%);
+    0 16px 36px -12px rgb(0 0 0 / 75%);
 }
 
-/* 玻璃棱边悬停微光：光丝沿顶部 1px 棱线柔和扫亮，轻盈不厚重 */
+/* 玻璃棱边悬停微光：中性柔和银白光丝沿顶边扫亮，高级克制 */
 .glass-edge-glow {
   position: relative;
 }
 .glass-edge-glow::before {
   content: "";
   position: absolute;
-  inset: 0 18% auto;
+  inset: 0 22% auto;
   height: 1px;
   pointer-events: none;
   opacity: 0;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--rx) 65%, white), transparent);
-  transition: opacity 260ms ease, inset 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 32%, transparent), transparent);
+  transition: opacity 240ms ease, inset 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dark .glass-edge-glow::before {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 38%), transparent);
 }
 .glass-edge-glow:hover::before {
-  inset: 0 8% auto;
-  opacity: 0.9;
-}
-
-/* 精密仪表进度条细刻度轨道 */
-.meter-track {
-  position: relative;
-}
-.meter-track::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: linear-gradient(
-    90deg,
-    transparent calc(25% - 0.5px),
-    color-mix(in srgb, var(--background) 65%, transparent) 25%,
-    transparent calc(25% + 0.5px),
-    transparent calc(50% - 0.5px),
-    color-mix(in srgb, var(--background) 65%, transparent) 50%,
-    transparent calc(50% + 0.5px),
-    transparent calc(75% - 0.5px),
-    color-mix(in srgb, var(--background) 65%, transparent) 75%,
-    transparent calc(75% + 0.5px)
-  );
+  inset: 0 10% auto;
+  opacity: 1;
 }
 
 /* 实时采样微电平律动 */

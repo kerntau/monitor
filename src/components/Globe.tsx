@@ -322,33 +322,33 @@ export function Globe({ countries, selected, onPick }: {
       ctx.clearRect(0, 0, size, size)
       pulsing = false
 
-      // 简约玻璃球体材质：外圈大气层微光 + 半透球体 + 左上轻柔高光 + 边缘柔暗
+      // 简约月光玻璃球体材质：中性银灰光晕 + 柔和玻璃体 + 左上微弱高光，去除廉价青蓝
       const gradKey = `${size}:${colors.dark ? 1 : 0}`
       if (!cachedGrad || cachedGrad.key !== gradKey) {
         const halo = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, r + PAD * 0.9)
-        halo.addColorStop(0, colors.dark ? "rgba(56,189,248,0.16)" : "rgba(2,132,199,0.09)")
-        halo.addColorStop(0.55, colors.dark ? "rgba(129,140,248,0.06)" : "rgba(99,102,241,0.03)")
+        halo.addColorStop(0, colors.dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.06)")
+        halo.addColorStop(0.55, colors.dark ? "rgba(255,255,255,0.025)" : "rgba(15,23,42,0.02)")
         halo.addColorStop(1, "rgba(0,0,0,0)")
 
         const body = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.34, r * 0.06, cx, cy, r * 1.05)
         if (colors.dark) {
-          body.addColorStop(0, "rgba(38,50,74,0.42)")
-          body.addColorStop(0.55, "rgba(15,20,34,0.48)")
-          body.addColorStop(1, "rgba(8,12,22,0.68)")
+          body.addColorStop(0, "rgba(58,58,66,0.34)")
+          body.addColorStop(0.55, "rgba(24,24,28,0.52)")
+          body.addColorStop(1, "rgba(12,12,15,0.72)")
         } else {
-          body.addColorStop(0, "rgba(255,255,255,0.78)")
-          body.addColorStop(0.6, "rgba(232,240,252,0.52)")
-          body.addColorStop(1, "rgba(208,221,240,0.58)")
+          body.addColorStop(0, "rgba(255,255,255,0.82)")
+          body.addColorStop(0.6, "rgba(236,240,247,0.56)")
+          body.addColorStop(1, "rgba(214,222,235,0.58)")
         }
 
         const sheen = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.38, 0, cx - r * 0.32, cy - r * 0.34, r * 0.62)
-        sheen.addColorStop(0, colors.dark ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.72)")
-        sheen.addColorStop(0.5, colors.dark ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.18)")
+        sheen.addColorStop(0, colors.dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.75)")
+        sheen.addColorStop(0.5, colors.dark ? "rgba(255,255,255,0.025)" : "rgba(255,255,255,0.2)")
         sheen.addColorStop(1, "rgba(255,255,255,0)")
 
         const shade = ctx.createRadialGradient(cx + r * 0.12, cy + r * 0.14, r * 0.62, cx, cy, r)
         shade.addColorStop(0, "rgba(0,0,0,0)")
-        shade.addColorStop(1, colors.dark ? "rgba(0,0,0,0.38)" : "rgba(15,23,42,0.09)")
+        shade.addColorStop(1, colors.dark ? "rgba(0,0,0,0.42)" : "rgba(15,23,42,0.08)")
 
         cachedGrad = { key: gradKey, halo, body, sheen, shade }
       }
@@ -476,12 +476,12 @@ export function Globe({ countries, selected, onPick }: {
       // 球体简约细玻璃边线
       ctx.beginPath()
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
-      ctx.strokeStyle = colors.dark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.85)"
+      ctx.strokeStyle = colors.dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.88)"
       ctx.lineWidth = 1
       ctx.stroke()
       ctx.beginPath()
       ctx.arc(cx, cy, r - 0.8, 0, Math.PI * 2)
-      ctx.strokeStyle = colors.dark ? "rgba(56,189,248,0.14)" : "rgba(15,23,42,0.08)"
+      ctx.strokeStyle = colors.dark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.07)"
       ctx.lineWidth = 0.75
       ctx.stroke()
 

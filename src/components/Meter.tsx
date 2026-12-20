@@ -29,21 +29,21 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-[11px] text-muted-foreground">{label}</span>
-        <span className={cn("tnum text-[13px] font-semibold tracking-tight", hot && "text-hot", warned && "text-warn")}>
+        <span className="truncate text-xs text-muted-foreground">{label}</span>
+        <span className={cn("tnum text-[13px] font-medium tracking-tight", hot && "text-hot", warned && "text-warn")}>
           {pct === null ? empty : formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
         </span>
       </div>
-      <div className="meter-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn(
             "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
-            hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/80",
+            hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/75",
           )}
           style={{ transform: `translateX(${filled - 100}%)` }}
         />
       </div>
-      <div className="tnum mt-1.5 truncate text-[11px] text-muted-foreground/90">{foot}</div>
+      <div className="tnum mt-1.5 truncate text-[11px] text-muted-foreground">{foot}</div>
     </div>
   )
 })
