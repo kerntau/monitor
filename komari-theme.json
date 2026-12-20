@@ -8,7 +8,7 @@
     "zh-CN": "简约玻璃质感 Komari 监控主题：MiSans 字体、灵动 3D 飞线地球仪、三网延迟与双币折算。",
     "en": "Minimalist glass theme for Komari with MiSans font, animated 3D globe, latency heatmap, and dual-currency cost."
   },
-  "version": "1.0.3",
+  "version": "1.0.4",
   "author": "kerntau",
   "url": "https://github.com/kerntau/monitor",
   "preview": "preview.png",

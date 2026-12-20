@@ -1,4 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
-  <path d="M18.36 5.64A9 9 0 1 0 21 12" stroke="#94a3b8" stroke-width="2.1" stroke-linecap="round"/>
-  <circle cx="12" cy="12" r="2.8" fill="#38bdf8"/>
+  <style>
+    .m { color: #0f172a; }
+    @media (prefers-color-scheme: dark) {
+      .m { color: #f4f4f5; }
+    }
+  </style>
+  <g class="m">
+    <path d="M18.36 5.64A9 9 0 1 0 21 12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
+  </g>
 </svg>
