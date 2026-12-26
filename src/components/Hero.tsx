@@ -107,16 +107,35 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
   const paths = useMemo(() => {
     const history = evenGrain(series)
     if (history.length < 2) return null
-    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
-    // On a time axis: the newest at 现在, ten minutes back at the left edge. A
-    // line with nothing older starts part-way across rather than stretching a few
-    // seconds over the whole span.
+    // 在固定十分钟时间轴上绘制；若窗口左缘之前已有采样点，在左缘线性插值，使曲线与左侧内边距齐平。
     const end = history[history.length - 1].at
+    const start = end - SPEED_WINDOW
+    let before: (typeof history)[number] | null = null
+    const windowed: typeof history = []
+    for (const s of history) {
+      if (s.at <= start) before = s
+      else windowed.push(s)
+    }
+    if (before) {
+      if (before.at === start || !windowed.length) {
+        windowed.unshift(before)
+      } else {
+        const first = windowed[0]
+        const t = (start - before.at) / (first.at - before.at)
+        windowed.unshift({
+          at: start,
+          rx: before.rx + (first.rx - before.rx) * t,
+          tx: before.tx + (first.tx - before.tx) * t,
+        })
+      }
+    }
+    if (windowed.length < 2) return null
+    const top = Math.max(...windowed.flatMap((s) => [s.rx, s.tx]), 1)
     type P = [number, number][]
     const points = (pick: (s: { rx: number; tx: number }) => number): P =>
-      history.map((s) => [
-        round2(Math.max(0, 100 - ((end - s.at) / SPEED_WINDOW) * 100)),
-        round2(38 - (pick(s) / top) * 34),
+      windowed.map((s) => [
+        round2(Math.max(0, Math.min(100, ((s.at - start) / SPEED_WINDOW) * 100))),
+        round2(37 - (pick(s) / top) * 32),
       ])
     // Through every point, as a Catmull-Rom spline turned to cubic Béziers,
     // with each control point held within the band so the curve never dips
@@ -137,8 +156,8 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
     return {
       rxCurve,
       txCurve,
-      rxArea: `${rxCurve} L100,40 L${rx[0][0]},40 Z`,
-      txArea: `${txCurve} L100,40 L${tx[0][0]},40 Z`,
+      rxArea: `${rxCurve} L100,39.5 L${rx[0][0]},39.5 Z`,
+      txArea: `${txCurve} L100,39.5 L${tx[0][0]},39.5 Z`,
     }
   }, [series])
   // A line needs two points. The hub's history usually gives them at once; a
@@ -150,13 +169,13 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
         <div className="flex h-10 items-end sm:h-12">
           <div className="w-full border-t border-dashed border-muted-foreground/35" />
         </div>
-        <div className="mt-1.5 text-[11px] text-muted-foreground">正在记录最近十分钟的网速…</div>
+        <div className="mt-2 text-[11px]/none text-muted-foreground">正在记录最近十分钟的网速…</div>
       </div>
     )
   }
   return (
     <div className="mt-4">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-10 w-full sm:h-12" aria-hidden>
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="block h-10 w-full sm:h-12" aria-hidden>
         <defs>
           <linearGradient id="wake-rx" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="var(--rx)" stopOpacity="0.26" />
@@ -169,10 +188,11 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
         </defs>
         <path d={paths.rxArea} fill="url(#wake-rx)" />
         <path d={paths.txArea} fill="url(#wake-tx)" />
+        <line x1="0" y1="39.5" x2="100" y2="39.5" stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
         <path d={paths.txCurve} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
+      <div className="mt-2 flex items-center justify-between gap-2 text-[11px]/none text-muted-foreground">
         <span>十分钟前</span>
         <span className="inline-flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-3 rounded-full bg-rx" />下行</span>

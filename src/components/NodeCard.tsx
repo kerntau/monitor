@@ -455,7 +455,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
  */
 export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
   return (
-    <section className="relative mx-auto w-full max-w-[1320px] px-4 pt-5 pb-8 sm:px-6 sm:pt-7 sm:pb-10 lg:pb-12">
+    <section className="relative mx-auto w-full max-w-[1320px] px-4 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-6">
       <button type="button" onClick={onBack} className="glass-pill mb-4 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5">
         <BackIcon className="size-3.5" /> 全部节点
       </button>

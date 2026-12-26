@@ -633,7 +633,7 @@ const NodeCharts = memo(function NodeCharts({
           kinds of control. The tabs are underlined headings across the card,
           the ranges smaller pills beneath -- drawn alike, the two rows read as
           one control wrapped onto a second line. */}
-      <div ref={areaRef} id="node-charts" className="space-y-3 scroll-mt-4 border-t pt-3">
+      <div ref={areaRef} id="node-charts" className="mt-2 space-y-3 scroll-mt-4 border-t pt-5">
         {/* The charts' panels are headed h3, under this; the facts above are h2. */}
         <h2 className="sr-only">图表</h2>
         {/* A tablist as the pattern has it: one tab stop, the arrows, Home and
@@ -693,10 +693,10 @@ const NodeCharts = memo(function NodeCharts({
                 onPointerLeave={r.hours !== hours ? () => cancelIntentPrefetch(nodeId, tab, r.hours) : undefined}
                 onPointerDown={r.hours !== hours ? (e) => onIntentDown(e.pointerType, e.button, nodeId, tab, r.hours) : undefined}
                 onClick={() => setPicked((all) => ({ ...all, [tab]: r.hours }))}
-                className={`inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-colors sm:min-h-6 sm:px-2.5 ${RING} ${
+                className={`inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-all sm:min-h-6 sm:px-2.5 ${RING} ${
                   hours === r.hours
-                    ? "bg-muted text-foreground ring-1 ring-border"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    ? "bg-foreground/[0.08] font-medium text-foreground ring-1 ring-border dark:bg-white/[0.12]"
+                    : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
                 }`}
               >
                 {r.label}
@@ -811,8 +811,8 @@ const NodeCharts = memo(function NodeCharts({
                                 onClick={() =>
                                   setHiddenProbes((h) => (shown ? [...h, s.id] : h.filter((id) => id !== s.id)))
                                 }
-                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 text-xs transition-opacity sm:min-h-7 ${RING} ${
-                                  shown ? "" : "opacity-40"
+                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border/90 px-2.5 text-xs transition-all hover:border-ring sm:min-h-7 ${RING} ${
+                                  shown ? "bg-foreground/[0.04] text-foreground dark:bg-white/[0.06]" : "bg-transparent opacity-45"
                                 }`}
                               >
                                 {/* The swatch carries the same colour and dash as the line. */}
@@ -942,8 +942,10 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     !node.expires_at
       ? { text: "长期" }
       : expired
-        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: "text-warn" }
-        : { text: `${node.expires_at} 到期` },
+        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: "text-hot" }
+        : days !== null && days <= 7
+          ? { text: `${node.expires_at} 到期`, tone: "text-warn" }
+          : { text: `${node.expires_at} 到期` },
   ]
   const goneSeconds = node.online ? 0 : Math.floor(sinceSeen(node) / 60) * 60
 
@@ -1026,7 +1028,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
             worth !== null ? (
               `${both(worth)} · 剩 ${days} 天`
             ) : price && days !== null && days <= 0 && node.price > 0 ? (
-              <span className="text-warn">{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
+              <span className={days < 0 ? "text-hot" : "text-warn"}>{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
             ) : null
           }
         />

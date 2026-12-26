@@ -382,12 +382,12 @@ function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] })
   if (x < g.left - 1 || x > g.right + 1) return null
   return (
     <g pointerEvents="none">
-      <line x1={x} x2={x} y1={g.top} y2={g.bottom} stroke="var(--ring)" strokeDasharray="3 3" />
+      <line x1={x} x2={x} y1={g.top} y2={g.bottom} stroke="color-mix(in srgb, var(--foreground) 24%, transparent)" strokeDasharray="3 3" />
       {series.map((s) => {
         if (s.kind === "band" || s.active === false) return null
         const v = row[s.key]
         if (typeof v !== "number") return null
-        return <circle key={s.key} cx={x} cy={g.y(v)} r={3} fill={s.stroke} stroke="var(--card)" strokeWidth={2} />
+        return <circle key={s.key} cx={x} cy={g.y(v)} r={3} fill={s.stroke} stroke="var(--background)" strokeWidth={2} />
       })}
     </g>
   )
@@ -411,7 +411,7 @@ function Tip({ g, x, children }: { g: Geometry; x: number; children: ReactNode }
   return (
     <div
       ref={ref}
-      className="tnum pointer-events-none absolute z-10 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-[0_6px_20px_rgb(0_0_0/0.14)]"
+      className="glass-popover tnum pointer-events-none absolute z-10 rounded-xl px-2.5 py-1.5 text-xs text-foreground"
       style={{ top: g.top, left, maxWidth: room, visibility: width ? "visible" : "hidden" }}
     >
       {children}

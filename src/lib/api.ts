@@ -181,11 +181,14 @@ export async function api<T>(path: string): Promise<T> {
  * sliver growing from the right edge.
  */
 export const SPEED_WINDOW = 10 * 60_000
+// 额外保留窗口左缘前 15 秒与紧邻的一条历史锚点，确保 10 秒聚合与分钟桶跨越窗口边界时左侧不留缺口。
+const SPEED_LEAD = 15_000
 type Speeds = Map<number, { rx: number; tx: number }>
 export const speedHistory: { at: number; speeds: Speeds }[] = []
 
 function trimSpeeds(now: number) {
-  while (speedHistory.length && speedHistory[0].at < now - SPEED_WINDOW) speedHistory.shift()
+  const cutoff = now - SPEED_WINDOW - SPEED_LEAD
+  while (speedHistory.length > 1 && speedHistory[1].at <= cutoff) speedHistory.shift()
 }
 
 export function sample(nodes: Node[], at = Date.now()) {
@@ -325,29 +328,38 @@ export function widestGap(from: number, to: number): number {
 async function fill(ids: number[], from: number, to: number) {
   type Bucket = { ts: number; net_rx: number; net_tx: number }
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
-  const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
   const answers: { id: number; metrics: Bucket[]; step: number }[] = []
   try {
     // Queued with every other history query (`history`).
     {
       const got = await Promise.all(ids.map((id) =>
         history<{ metrics?: Bucket[]; step?: number }>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}&series=metrics`, { rank: "low" })
-          .then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))))
+          .then((h) => ({ id, metrics: h?.metrics ?? [], step: h?.step ?? 60 }))))
       answers.push(...got)
     }
   } catch {
     return
   }
   const filled = new Map<number, Speeds>()
+  const addPoint = (at: number, id: number, b: Bucket) => {
+    if (speedHistory.some((e) => Math.abs(e.at - at) < 30_000)) return
+    let speeds = filled.get(at)
+    if (!speeds) filled.set(at, (speeds = new Map()))
+    speeds.set(id, { rx: b.net_rx, tx: b.net_tx })
+  }
   for (const { id, metrics, step } of answers) {
+    const anchorFloor = from - Math.max(step * 1000 * 2, 120_000)
+    let anchor: { at: number; b: Bucket } | null = null
     for (const b of metrics) {
       const at = b.ts * 1000 + (step * 1000) / 2
-      if (at < from || at >= to) continue
-      if (speedHistory.some((e) => Math.abs(e.at - at) < 30_000)) continue
-      let speeds = filled.get(at)
-      if (!speeds) filled.set(at, (speeds = new Map()))
-      speeds.set(id, { rx: b.net_rx, tx: b.net_tx })
+      if (at >= to) continue
+      if (at < from) {
+        if (at >= anchorFloor && (!anchor || at > anchor.at)) anchor = { at, b }
+        continue
+      }
+      addPoint(at, id, b)
     }
+    if (anchor) addPoint(anchor.at, id, anchor.b)
   }
   if (!filled.size) return
   for (const [at, speeds] of filled) speedHistory.push({ at, speeds })

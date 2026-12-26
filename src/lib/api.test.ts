@@ -167,3 +167,26 @@ console.log("throughput is kept per node")
   assert.deepEqual(started.map((u) => u.split("?")[0]), ["/api/nodes/1/metrics", "/api/nodes/2/metrics"])
   console.log("a fill asked for during another runs after it")
 }
+
+// 回填保留紧邻左边界之前的一个锚点且不因短步长截断，保证十分钟波形左缘齐平。
+{
+  speedHistory.length = 0
+  const now = Math.floor(Date.now() / 1000) * 1000 + 40_000
+  const from = now - 600_000
+  const step = 30
+  const metrics: { ts: number; net_rx: number; net_tx: number }[] = []
+  for (let ts = Math.floor((from - 180_000) / 1000); ts <= Math.floor(now / 1000); ts += step) {
+    metrics.push({ ts, net_rx: 100, net_tx: 200 })
+  }
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ metrics, step }),
+  })) as unknown as typeof fetch
+  await backfill([1], from, now)
+  assert.ok(speedHistory.length >= 20, "short-step backfill should not be truncated to 12 points")
+  assert.ok(speedHistory[0].at <= from, "backfill keeps a leading anchor before the window left edge")
+  sample([live(1, 50)], now + 2_000)
+  assert.ok(speedHistory[0].at <= now + 2_000 - 600_000, "trim keeps an anchor across the left edge")
+  console.log("backfill and trim keep a leading anchor at the left edge")
+}

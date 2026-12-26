@@ -191,7 +191,7 @@ export type Key = { label: string; color: string; dash?: string }
  */
 export function ReadoutLine({ row, clock, text }: { row: Row; clock: (ms: number) => string; text: (row: Row) => string }) {
   return (
-    <div className="tnum absolute inset-0 flex items-center gap-2 bg-card text-xs leading-4">
+    <div className="tnum absolute inset-0 flex items-center gap-2 text-xs leading-4">
       <span className="shrink-0 text-muted-foreground">{clock(row.ts)}</span>
       <span className="min-w-0 truncate text-foreground">{text(row)}</span>
     </div>
@@ -233,9 +233,9 @@ export function Panel({ title, keys, readout, announce = false, said, children }
   return (
     <div className="min-w-0">
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
-        <h3 className="truncate text-xs leading-4 font-medium text-muted-foreground">{title}</h3>
+        <h3 className={`truncate text-xs leading-4 font-medium text-muted-foreground ${readout ? "pointer-events-none opacity-0" : ""}`}>{title}</h3>
         {keys && (
-          <div className="flex shrink-0 items-center gap-3 text-[11px] leading-4 text-muted-foreground">
+          <div className={`flex shrink-0 items-center gap-3 text-[11px] leading-4 text-muted-foreground ${readout ? "invisible" : ""}`}>
             {keys.map((k) => (
               <span key={k.label} className="inline-flex items-center gap-1.5">
                 <Swatch color={k.color} dash={k.dash} />

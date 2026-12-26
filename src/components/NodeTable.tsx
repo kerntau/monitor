@@ -186,8 +186,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
         </div>
       </div>
       <div role="cell" className="tnum min-w-0 text-xs">
-        <div className="flex items-center gap-1.5">
-          <span className={cn("size-1.5 shrink-0 rounded-full", n.online ? "bg-online" : deployed(n) ? "bg-offline" : "bg-muted-foreground/40")} />
+        <div className={cn("flex items-center gap-1.5", !n.online && deployed(n) && "text-hot")}>
+          <span className={cn("size-1.5 shrink-0 rounded-full", n.online ? "bg-online" : deployed(n) ? "bg-hot" : "bg-muted-foreground/40")} />
           {n.online ? "在线" : deployed(n) ? "离线" : "未接入"}
         </div>
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
