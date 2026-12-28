@@ -1,7 +1,7 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { axisBytes, bytes, clockFor, rate } from "@/lib/format"
+import { axisBytes, bytes, clockFor, mirrored, rate } from "@/lib/format"
 import { axisWidth, CHART_MARGIN, decimalAxis, isDense, keepTogether, Panel, pct, ReadoutLine, timeAxis, unitTick } from "./chart"
 import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Plot"
 
@@ -11,9 +11,10 @@ import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Pl
 // dash over hundreds of buckets drew the panel as a grey wall of dots. Never
 // marked under the cursor: its dot sat on the band's edge with nothing in the
 // readout to say what it was.
-const band = (key: string, color: string): Series => ({ kind: "band", key, fill: color, fillOpacity: 0.12, stroke: color, strokeOpacity: 0.3 })
+const band = (key: string, color: string, place?: (v: number) => number): Series => ({ kind: "band", key, place, fill: color, fillOpacity: 0.12, stroke: color, strokeOpacity: 0.3 })
 
-const NET_KEYS = [{ label: "下行", color: "var(--color-rx)" }, { label: "上行", color: "var(--color-tx)" }]
+// The arrows say which side of the middle each is on, as they do in the figures beside.
+const NET_KEYS = [{ label: "↓ 下行", color: "var(--color-rx)" }, { label: "↑ 上行", color: "var(--color-tx)" }]
 
 // The panels share one cursor: their widths are unified so that a CPU spike
 // and the network burst behind it sit at the same x, and the cursor in each
@@ -42,7 +43,6 @@ const memTextNoSwap = (r: Row) => {
   const used = num(r.mem_used)
   return used === undefined ? "无数据" : `内存 ${bytes(used)}`
 }
-// The hub's figures rather than the drawn ones, which are lifted to the axis floor.
 const netText = (r: Row) => {
   const rx = num(r.net_rx)
   const tx = num(r.net_tx)
@@ -63,19 +63,24 @@ const rateTick = (v: number) => keepTogether(`${axisBytes(v)}/s`)
 const rateTickNarrow = (v: number) => keepTogether(axisBytes(v))
 
 /** A panel's value axis: `axis`'s range and ticks, printed by `format`, at the page's one axis width. */
-function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: number) => string, narrow: boolean, scale?: ValueAxis["scale"]): ValueAxis {
-  return { domain: [axis.domain[0], axis.domain[1]], ticks: axis.ticks, format, width: axisWidth(narrow), scale }
+function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: number) => string, narrow: boolean): ValueAxis {
+  return { domain: [axis.domain[0], axis.domain[1]], ticks: axis.ticks, format, width: axisWidth(narrow) }
 }
 
 /** The hovered row of a panel's chart, and the readout it puts over the title row. */
 function useReadout(d: Draw, text: (r: Row) => string) {
   const [row, setRow] = useState<Row | null>(null)
+  const [keyed, setKeyed] = useState(false)
+  const onActive = useCallback((row: Row | null, keyed: boolean) => {
+    setRow(row)
+    setKeyed(keyed)
+  }, [])
   const clock = clockFor(d.hours)
-  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, setRow, row && `${clock(row.ts)} ${text(row)}`] as const
+  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, onActive, row && keyed ? `${clock(row.ts)} ${text(row)}` : ""] as const
 }
 
 // The resource panels' grid, so the placeholder can take its shape.
-export const RESOURCE_GRID = "grid gap-x-10 gap-y-7 lg:grid-cols-2 lg:[&>*:last-child:nth-child(even)]:col-span-2"
+export const RESOURCE_GRID = "grid gap-x-10 gap-y-7 lg:grid-cols-2"
 
 /**
  * What stands in for the resource panels on the first load, at their height: an
@@ -87,7 +92,7 @@ export function ResourceSkeleton() {
     <div className={RESOURCE_GRID} aria-busy>
       <Skeleton className="h-[52px] lg:col-span-2" />
       {Array.from({ length: 5 }, (_, i) => (
-        <Skeleton key={i} className="h-[188px]" />
+        <Skeleton key={i} className={`h-[188px] ${i === 4 ? "lg:col-span-2" : ""}`} />
       ))}
     </div>
   )
@@ -124,12 +129,6 @@ type Draw = {
   // laid out across that width; null where the panels are one column.
   wide: { time: TimeAxis; dense: boolean } | null
 }
-
-/** The time axis and dash decision a panel draws with: the full-width ones for a last panel that spans. */
-const across = (d: Draw, last: boolean) => (last && d.wide ? d.wide : d)
-
-/** Whether `d`'s last panel spans both columns: the grid widens a last panel in an even place (see `RESOURCE_GRID`). */
-const lastSpans = (d: Draw) => d.wide !== null && ((d.availability ? 1 : 0) + 4 + (d.has.counts ? 1 : 0)) % 2 === 0
 
 /**
  * The window as one strip, left to right: green where the node was reporting
@@ -183,10 +182,10 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
   }
   return (
     <div className="lg:col-span-2">
-      <h3 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium text-muted-foreground">
+      <h3 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium">
         <span className="shrink-0">在线率</span>
         {shown ? (
-          <span className="tnum truncate text-foreground">
+          <span className="tnum truncate">
             {clock(shown.from)} – {clock(shown.to)} · {shown.up === null ? "无记录" : share(shown.up)}
           </span>
         ) : (
@@ -198,7 +197,7 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
         )}
       </h3>
       <div
-        className="flex h-6 gap-px"
+        className="keep-colors flex h-6 gap-px"
         style={{ marginLeft: CHART_MARGIN.left + axisWidth(narrow), marginRight: CHART_MARGIN.right }}
         onPointerEnter={(e) => {
           measureBox(e.currentTarget)
@@ -251,7 +250,7 @@ const CpuPanel = memo(function CpuPanel({ d }: { d: Draw }) {
     { kind: "line", key: "cpu", stroke: "var(--color-ink)", solo: d.solo.has("cpu") },
   ], [d.solo])
   return (
-    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} announce said={said}>
+    <Panel title="CPU" note={d.peak.cpu === null ? undefined : `峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} said={said}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} focusable onActive={onActive} label="CPU 使用率，左右方向键查看各时段" />
     </Panel>
   )
@@ -275,7 +274,8 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
   ], [d.solo, d.has.swap, dash])
   return (
     <Panel
-      title={`内存 · ${bytes(d.memTotal)}${d.has.swap ? ` · Swap ${bytes(d.swapTotal)}` : ""}`}
+      title="内存"
+      note={`${bytes(d.memTotal)}${d.has.swap ? ` · Swap ${bytes(d.swapTotal)}` : ""}`}
       keys={d.has.swap ? [
         { label: "内存", color: "var(--color-chart-1)" },
         { label: "Swap", color: "var(--color-chart-3)", dash },
@@ -292,28 +292,35 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
  * magnitude: a week of one node runs from 0.2 KB/s idle to bursts of 70 MB/s.
  * Fitted to the bursts, a linear axis would draw the median minute less than a
  * pixel above the floor on seven of nine nodes at the day window, so this one
- * is logarithmic, each tenfold step the same height.
+ * is logarithmic, each tenfold step the same height but for the one next to
+ * zero. Folded there, as the overview's line is about the water (lib/wake.ts):
+ * out above, in below. On one side the two lines and their bands drew over each
+ * other.
  *
  * The line is the bucket's mean, so it integrates to the traffic totals, and a
  * 15-second speed test averaged over its minute draws at a quarter of the rate
  * it ran at. The band behind it reaches the highest rate measured within the
- * bucket. Its lower edge lies under the line.
+ * bucket. Its other edge lies under the line.
  */
 const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, netText)
   // "/s" left off on a phone, where the axis is narrower and the title's peak
   // already says it is a rate.
-  const value = useMemo(() => valueAxis(d.axes.rate, d.narrow ? rateTickNarrow : rateTick, d.narrow, "log"), [d.axes.rate, d.narrow])
+  const axis = useMemo(() => mirrored(d.axes.rate), [d.axes.rate])
+  const value = useMemo((): ValueAxis => {
+    const tick = d.narrow ? rateTickNarrow : rateTick
+    return { ...valueAxis(axis, (v) => tick(axis.rate(v)), d.narrow), middle: 0 }
+  }, [axis, d.narrow])
   // Water for what comes in, the koi's red for what goes out.
   const series = useMemo((): Series[] => [
-    band("rx_band", "var(--color-rx)"),
-    band("tx_band", "var(--color-tx)"),
-    { kind: "line", key: "rx", stroke: "var(--color-rx)", solo: d.solo.has("rx") },
-    { kind: "line", key: "tx", stroke: "var(--color-tx)", solo: d.solo.has("tx") },
-  ], [d.solo])
+    band("tx_band", "var(--color-tx)", axis.up),
+    band("rx_band", "var(--color-rx)", axis.down),
+    { kind: "line", key: "net_tx", place: axis.up, stroke: "var(--color-tx)", solo: d.solo.has("net_tx") },
+    { kind: "line", key: "net_rx", place: axis.down, stroke: "var(--color-rx)", solo: d.solo.has("net_rx") },
+  ], [d.solo, axis])
   return (
-    <Panel title={d.peak.net ? `网络 · 峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : "网络"} keys={NET_KEYS} readout={readout}>
-      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率" />
+    <Panel title="网络" note={d.peak.net ? `峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : undefined} keys={NET_KEYS} readout={readout}>
+      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率，上行在中线上方，下行在下方" />
     </Panel>
   )
 })
@@ -325,7 +332,6 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
  */
 const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, diskText)
-  const { time } = across(d, !d.has.counts && lastSpans(d))
   const value = useMemo(() => {
     const disk = decimalAxis(d.diskTotal)
     return valueAxis(disk, unitTick(disk.domain[1]), d.narrow)
@@ -334,8 +340,8 @@ const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
     { kind: "area", key: "disk_used", stroke: "var(--color-chart-4)", fillOpacity: 0.15, solo: d.solo.has("disk_used") },
   ], [d.solo])
   return (
-    <Panel title={`硬盘 · ${bytes(d.diskTotal)}`} readout={readout}>
-      <Plot rows={d.rows} time={time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="硬盘用量" />
+    <Panel title="硬盘" note={bytes(d.diskTotal)} readout={readout}>
+      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="硬盘用量" />
     </Panel>
   )
 })
@@ -343,9 +349,9 @@ const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
 /** Open sockets and running processes, each bucket's average. Only a hub that keeps them in history has this panel. */
 const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, countText)
-  // Two columns wide where it is last in an even place, so its axis is laid
-  // out across that width rather than one column's.
-  const { time, dense } = across(d, lastSpans(d))
+  // The fifth panel, after two rows of two: it spans both columns, so its axis
+  // is laid out across that width rather than one column's.
+  const { time, dense } = d.wide ?? d
   const udp = dense ? undefined : "5 3"
   const procs = dense ? undefined : "2 3"
   const value = useMemo(() => valueAxis(d.axes.counts, countTick, d.narrow), [d.axes.counts, d.narrow])
@@ -356,6 +362,7 @@ const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
   ], [d.solo, udp, procs])
   return (
     <Panel
+      className="lg:col-span-2"
       title="连接与进程"
       keys={[
         { label: "TCP", color: "var(--color-chart-1)" },
@@ -374,17 +381,10 @@ const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
  * and plain numbers, so the live push every two seconds -- a new `node` with the
  * same totals -- re-renders the facts above and not these.
  *
- * Drawn in stages (see `useStages`): the strip and CPU in the commit that
- * brings the answer, then memory, network, disk and the counts, one at a time. Until its turn a panel keeps the previous answer, or on its
- * first draw a skeleton of its size, so nothing below it moves. `onDrawn`
- * hears once the last panel holds the answer, which is when the page undims.
- *
  * `window` is the span the history was asked for, `plot` the width in pixels of
  * one panel's plot, which decides how many time labels fit, `widePlot` that of
  * a panel spanning both columns, null where the panels are one column, and
- * `solo` the series with a point no line reaches. `stage` names the answer:
- * `onDrawn` hears it once every panel holds it, and a refresh of the same
- * window keeps it, which is how the page knows not to dim for one.
+ * `solo` the series with a point no line reaches.
  */
 export const ResourceCharts = memo(function ResourceCharts({
   rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal,

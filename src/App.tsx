@@ -1,10 +1,11 @@
-import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { flushSync } from "react-dom"
 import { EmptyState } from "@/components/EmptyState"
 import { BackIcon, DoorIcon, RippleIcon, SearchIcon } from "@/components/icons"
 import { ThemeMenu, type ThemeChoice } from "@/components/ThemeMenu"
 
 import { Hero } from "@/components/Hero"
+import { late } from "@/components/Late"
 import { NodeHead } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
 import { TipLayer } from "@/components/Tip"
@@ -12,14 +13,16 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
+import { rateLine } from "@/lib/cost"
+import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
-import { isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
+import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
 import { isKomariDetected } from "@/lib/komari"
 import { applyPalette, transitionPalette } from "@/lib/palette"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
-import { cn } from "@/lib/utils"
+import { cn, showList } from "@/lib/utils"
 
 const ICON_LINK = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const INITIAL_ICON = ICON_LINK?.getAttribute("href") ?? "/favicon.svg"
@@ -39,18 +42,40 @@ type Me = { authed: boolean; github: boolean; site_name: string; public_page: bo
 // has arrived the component is used directly: `lazy` alone would suspend on its
 // first render anyway, and React then holds the fallback up for a few hundred
 // milliseconds even though the code is already here.
-type DetailComponent = typeof import("@/components/NodeDetail").NodeDetail
-let detailReady: DetailComponent | null = null
-let detailRequest: Promise<{ default: DetailComponent }> | null = null
-const loadDetail = () =>
-  (detailRequest ??= import("@/components/NodeDetail").then((m) => {
-    detailReady = m.NodeDetail
-    return { default: m.NodeDetail }
-  }))
-const LazyDetail = lazy(loadDetail)
+const detailFile = chunk(() => import("@/components/NodeDetail").then((m) => m.NodeDetail))
 const prefetchDetail = () => {
-  void loadDetail()
+  // The page asks again itself.
+  detailFile.load().catch(() => {})
 }
+const Detail = late(detailFile, <Skeleton className="h-[34rem]" />, (retry) => (
+  <EmptyState
+    alert
+    title="节点页加载失败"
+    action={{
+      label: "重试",
+      onClick: () => {
+        const page = location.pathname
+        detailFile.load().then(
+          () => {
+            document.getElementById("nodes")?.focus({ preventScroll: true })
+            retry()
+          },
+          // Not to be had while the site answers, the file is most likely gone
+          // with an upgrade of the theme, and the page as it is now names the
+          // new one. Offline, a reload would lose the page that still works.
+          () =>
+            fetch(page, { cache: "no-store" })
+              .then((res) => {
+                if (res.ok && location.pathname === page) location.reload()
+              })
+              .catch(() => {}),
+        )
+      },
+    }}
+  >
+    网络中断，或主题刚刚更新过。
+  </EmptyState>
+))
 
 // Storage can be switched off for the site, and then even reading it throws.
 function stored(key: string): string | null {
@@ -76,8 +101,8 @@ type DetailTab = "resources" | "latency"
 /**
  * Scrolls a node page down to its charts, for a visit meant for them -- from a
  * card's latency strip, or a link with `?tab=latency` -- where they would start
- * in the lower half of the screen or below it: on a phone, a whole screen of
- * facts above them. The page renders in stages, so the charts may not be there
+ * in the lower half of the screen or below it: on a phone, under the node's name
+ * and its meters. The page renders in stages, so the charts may not be there
  * yet; it then waits for them, a second and a half at most, and glides there
  * rather than jumping. False if they never came.
  */
@@ -120,10 +145,9 @@ function useNodeRoute() {
   }
   const [route, setRoute] = useState(() => read(false))
   const current = useRef(route)
-  // Where the list was scrolled to when a node was opened, and which node it
-  // was, so that coming back returns to the same card, focus and all.
+  // Where the list was scrolled to when a node was opened, so that coming back
+  // returns there.
   const listScroll = useRef(0)
-  const opened = useRef<number | null>(null)
   const scrolls = useRef(new Map<string, number>())
   const entry = useRef("")
   const leaveList = (scroll: number) => {
@@ -172,11 +196,12 @@ function useNodeRoute() {
           : next.focus === null
             ? null
             // The card's link, its keyboard way in (NodeLink).
-            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`)
+            // Or the list, where a filter leaves that card out.
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? document.getElementById("nodes")
       if (target) {
         // Guard against `content-visibility: auto` intrinsic-height drift when
         // returning to a card far down the list.
-        if (next.focus !== "title" && next.focus !== null) {
+        if (next.focus !== "title" && target.id !== "nodes") {
           const r = target.getBoundingClientRect()
           if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
         }
@@ -212,7 +237,6 @@ function useNodeRoute() {
     const path = next === null ? "/" : tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`
     if (next !== null && from === null) {
       leaveList(scrollY)
-      opened.current = next
       history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, "")
     }
     if (location.pathname + location.search !== path) {
@@ -222,7 +246,7 @@ function useNodeRoute() {
     const back = next === null && from !== null
     arrive.current = {
       top: back ? listScroll.current : 0,
-      focus: next === null ? (back ? opened.current : null) : "title",
+      focus: next === null ? (back ? from : null) : "title",
       charts: next !== null && tab === "latency",
     }
     const target = { id: next, tab: next === null ? ("resources" as const) : tab, navigated: true }
@@ -330,6 +354,8 @@ const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
  */
 function useTheme(mode: Config["color_mode"] | null) {
   const [saved, setSaved] = useState(() => stored("theme"))
+  // The last choice made, which the state takes up a frame or more later.
+  const wanted = useRef(saved)
   const [remembered] = useState(() => stored("inkpond:mode"))
   const system = useSyncExternalStore(
     (notify) => {
@@ -365,9 +391,12 @@ function useTheme(mode: Config["color_mode"] | null) {
           // The choice then lasts until the page is closed.
         }
       }
+      // Of two in quick succession, the first lands with the second's choice
+      // rather than its own, which the page would then have followed back.
+      wanted.current = value
       const nextDark = value ? value === "dark" : site === "dark" || (site !== "light" && system)
       if (nextDark === dark) return setSaved(value)
-      transitionPalette(nextDark, () => flushSync(() => setSaved(value)))
+      transitionPalette(nextDark, () => flushSync(() => setSaved(wanted.current)))
     },
   ] as const
 }
@@ -393,7 +422,9 @@ export default function App() {
   )
   const [open, detailTab, navigated, go, setDetailTab] = useNodeRoute()
   const rates = useRates(config ? config.live_rates : null)
-  const { nodes, error, closed } = useNodes()
+  const { nodes: listed, fresh, error, closed } = useNodes()
+  // An empty snapshot says only that no node is public.
+  const nodes = fresh || listed?.length ? listed : null
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -432,7 +463,7 @@ export default function App() {
     void loadConfig().then(setConfig)
     // Once the page is up: prefetch the node page and admin panel on idle.
     const runIdle = () => {
-      void loadDetail()
+      prefetchDetail()
       if (!isKomariDetected()) preloadAdmin()
     }
     if (typeof requestIdleCallback === "function") {
@@ -473,25 +504,21 @@ export default function App() {
   const searched = useMemo(() => searchNodes(scoped.shown, query), [scoped.shown, query])
   const view = useMemo(() => ({ ...scoped, shown: searched }), [scoped, searched])
   const overview = scoped.shown
-  const filtersRef = useRef(filters)
-  useEffect(() => {
-    filtersRef.current = filters
-  }, [filters])
-  const onFilters = useCallback((next: Filters) => {
+  const onFilters = useCallback((choice: FilterChoice) => {
     // Keep search typing synchronous so the controlled input caret never jumps;
     // wrap discrete filter/sort toggles in a transition to keep clicks responsive.
-    if (next.query !== filtersRef.current.query) setFilters(next)
-    else startTransition(() => setFilters(next))
+    if ("query" in choice) setFilters(chooseFilters(choice))
+    else startTransition(() => setFilters(chooseFilters(choice)))
   }, [])
   const pickRegion = useCallback((region: string | null) => {
-    startTransition(() => setFilters((f) => ({ ...f, region })))
-  }, [])
+    onFilters({ region })
+  }, [onFilters])
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
   useEffect(() => {
     if (nodes && (view.group !== filters.group || view.region !== filters.region)) {
       // oxlint-disable-next-line react/set-state-in-effect
-      setFilters({ ...filters, group: view.group, region: view.region })
+      setFilters((f) => (f === filters ? { ...f, group: view.group, region: view.region } : f))
     }
   }, [nodes, view.group, view.region, filters])
 
@@ -509,7 +536,8 @@ export default function App() {
   if (!me.public_page && !me.authed) return null
 
   const primary = settings.primary_currency
-  const Detail = detailReady ?? LazyDetail
+  const priced = settings.show_price && sorted.some((n) => n.price > 0)
+  const cost = priced && settings.show_cost
   const notice = settings.notice.trim()
 
   return (
@@ -524,14 +552,11 @@ export default function App() {
         <a
           href="#nodes"
           onClick={(e) => {
-            // Focus, not only the scroll a fragment gives: the next Tab then
-            // carries on from the list rather than from the top.
+            // Focus, not only the scroll a fragment gives.
             e.preventDefault()
-            const list = document.getElementById("nodes")
-            list?.focus({ preventScroll: true })
-            list?.scrollIntoView({ block: "start" })
+            showList()
           }}
-          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-[3px] focus-visible:ring-focus"
+          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-2 focus-visible:ring-focus"
         >
           跳到节点列表
         </a>
@@ -539,7 +564,7 @@ export default function App() {
       <header className="glass-nav sticky top-0 z-30">
         <div className="mx-auto flex h-14 w-full max-w-[1320px] items-center gap-1 px-4 sm:px-6">
           <button
-            className="mr-auto -mx-1.5 flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 font-semibold tracking-tight transition-opacity outline-none hover:opacity-75 focus-visible:ring-[3px] focus-visible:ring-focus"
+            className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 font-semibold tracking-tight transition-opacity outline-none hover:opacity-75 focus-visible:ring-[3px] focus-visible:ring-focus"
             onClick={() => go(null)}
           >
             {CUSTOM_ICON ? (
@@ -558,7 +583,7 @@ export default function App() {
               onClick={isKomariDetected() ? undefined : openAdmin}
               onPointerEnter={isKomariDetected() ? undefined : preloadAdmin}
               onFocus={isKomariDetected() ? undefined : preloadAdmin}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-transparent px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-all outline-none hover:border-border hover:bg-card hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
+              className="tap inline-flex h-9 items-center gap-1.5 rounded-full border border-transparent px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-all outline-none hover:border-border hover:bg-card hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
             >
               <DoorIcon className="size-4" />
               {me.authed ? "后台" : "登录"}
@@ -594,7 +619,7 @@ export default function App() {
             onPrefetch={prefetchDetail}
             summary={settings.show_summary}
             globe={settings.show_globe}
-            cost={settings.show_price && settings.show_cost && sorted.some((n) => n.price > 0)}
+            cost={cost}
             rates={rates}
             primary={primary}
           />
@@ -610,21 +635,19 @@ export default function App() {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
-          !nodes ? (
+          !nodes || (!selected && !fresh) ? (
             <Skeleton className="h-96" />
           ) : selected ? (
             <Card className="flex-col p-4 sm:p-6">
-              <Suspense fallback={<Skeleton className="h-[34rem]" />}>
-                <Detail
-                  node={selected}
-                  historyDays={me.history_days ?? 7}
-                  price={settings.show_price}
-                  rates={rates}
-                  primary={primary}
-                  tab={detailTab}
-                  onTab={setDetailTab}
-                />
-              </Suspense>
+              <Detail
+                node={selected}
+                historyDays={me.history_days ?? 7}
+                price={settings.show_price}
+                rates={rates}
+                primary={primary}
+                tab={detailTab}
+                onTab={setDetailTab}
+              />
             </Card>
           ) : (
             <div className="py-10">
@@ -642,6 +665,7 @@ export default function App() {
         ) : (
           <NodeList
             nodes={sorted}
+            authed={me.authed}
             groups={view.groups}
             ungrouped={view.ungrouped}
             group={view.group}
@@ -666,6 +690,8 @@ export default function App() {
       <footer className="mx-auto w-full max-w-[1320px] px-4 pt-6 pb-10 text-center text-xs text-muted-foreground sm:px-6">
         <div className="mb-6 h-px w-full bg-[linear-gradient(90deg,transparent,var(--border),transparent)]" aria-hidden />
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
+        {/* 隐藏费用总览时，仍在页脚标出列表换算采用的汇率。 */}
+        {open === null && priced && !(cost && settings.show_summary) && <p className="tnum mb-1">{rateLine(rates)}</p>}
         <p>
           <a
             className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"

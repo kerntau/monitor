@@ -1,24 +1,19 @@
-import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 
 import { Flag } from "@/components/Flag"
+import { late } from "@/components/Late"
+import { chunk } from "@/lib/chunk"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
-/**
- * The globe, and the land it draws, in a file of their own: 21 kB the first
- * paint does not wait on. Fetched as soon as this module runs, alongside the
- * page's own first render, so it is usually there before the summary is; until
- * then an empty square of the globe's own size holds its place.
- */
-type GlobeComponent = typeof import("@/components/Globe").Globe
-let globeReady: GlobeComponent | null = null
-const globeFile = import("@/components/Globe").then((m) => {
-  globeReady = m.Globe
-  return { default: m.Globe }
-})
-const LazyGlobe = lazy(() => globeFile)
+// 地球仪加载失败时保留地区按钮，用户仍能切换筛选。
 const GLOBE_BOX = "mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]"
+const globeFile = chunk(() => import("@/components/Globe").then((m) => m.Globe))
+globeFile.load().catch(() => {})
+const Globe = late(globeFile, <div className={GLOBE_BOX} aria-hidden />, (retry) => (
+  <button type="button" className="glass-pill tap rounded-full px-3 py-2 text-sm" onClick={retry}>重新加载地球仪</button>
+))
 
 /** How many countries are listed before the rest fold behind a count. */
 const SHOWN = 8
@@ -70,9 +65,8 @@ export function Regions({ nodes, selected, onPick }: {
   const fold = !all && regions.length > SHOWN + 1
   const listed = fold ? regions.filter((r, i) => i < SHOWN || r.code === selected) : regions
   const chip =
-    "glass-pill inline-flex h-9 items-center gap-1.5 rounded-full sm:h-7 px-2.5 text-xs transition-all outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
+    "glass-pill tap inline-flex h-9 items-center gap-1.5 rounded-full sm:h-7 touch:h-9 px-2.5 text-xs transition-all outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
 
-  const ActiveGlobe = globeReady ?? LazyGlobe
   return (
     <div className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
       <div className="relative flex w-full items-center justify-center">
@@ -85,9 +79,7 @@ export function Regions({ nodes, selected, onPick }: {
           <circle cx="160" cy="160" r="154" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="2 8" />
           <circle cx="160" cy="6" r="1.8" fill="currentColor" opacity="0.65" />
         </svg>
-        <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
-          <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
-        </Suspense>
+        <Globe countries={regions} selected={selected} onPick={onPick} />
       </div>
       {regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's
@@ -96,7 +88,7 @@ export function Regions({ nodes, selected, onPick }: {
         <div
           role="group"
           aria-label="地区"
-          className="flex max-w-[28.5rem] flex-wrap justify-center gap-1.5 md:max-lg:max-w-[34rem] max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:px-4 max-sm:py-0.5 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
+          className="flex max-w-[28.5rem] flex-wrap justify-center gap-1.5 touch:gap-y-2 md:max-lg:max-w-[34rem] max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
         >
           {(phone ? regions : listed).map((r) => {
             const on = r.code === selected

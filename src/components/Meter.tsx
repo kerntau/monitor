@@ -1,12 +1,11 @@
 import { memo, type ReactNode } from "react"
 
+import { slide } from "@/lib/bar"
+import { HOT } from "@/lib/filter"
 import { pct as formatPct } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: ReactNode; warn?: number }
-
-/** From here up a meter is drawn in the page's one colour: nearly full is the thing to notice. */
-const HOT = 90
 
 /**
  * One metric: name and percentage on top, bar in the middle, raw numbers
@@ -21,7 +20,6 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
   // than reporting 0%. What replaces the percentage depends on the reason:
   // unknown for a node with no metrics, ∞ for a plan with no limit. The bar stops
   // at full while the figure does not, so a plan past its quota reads 209%.
-  const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const hot = pct !== null && pct >= HOT
   // Where a filter elsewhere counts from a lower share (traffic, at 80 %), the
   // bar says so too, in the warning's own colour.
@@ -34,13 +32,13 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
           {pct === null ? empty : formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
         </span>
       </div>
-      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
+      <div className="keep-colors mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn(
             "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
             hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/75",
           )}
-          style={{ transform: `translateX(${filled - 100}%)` }}
+          style={{ transform: slide(pct, 4) }}
         />
       </div>
       <div className="tnum mt-1.5 truncate text-[11px] text-muted-foreground">{foot}</div>

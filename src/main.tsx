@@ -7,13 +7,19 @@ import { createRoot } from "react-dom/client"
 import "@fontsource-variable/geist-mono/wght.css"
 
 import { registerHomeUnmount } from "./lib/admin"
+import { startTint } from "./lib/tint"
 import App from "./App.tsx"
+import { Fallback } from "./components/Fallback.tsx"
 import "./index.css"
+
+startTint()
 
 const root = createRoot(document.getElementById("root")!)
 registerHomeUnmount(() => flushSync(() => root.unmount()))
 root.render(
   <StrictMode>
-    <App />
+    <Fallback>
+      <App />
+    </Fallback>
   </StrictMode>,
 )

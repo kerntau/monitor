@@ -10,6 +10,7 @@ import {
   type KomariLivePayload,
   type KomariNodeBasic,
 } from "./komari.ts"
+import { hubOffset, learnClock } from "./clock.ts"
 import { whenStill } from "./still.ts"
 
 export type Metrics = {
@@ -99,9 +100,12 @@ export function groupsOf(nodes: Pick<Node, "group">[]): string[] {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Lost on the network at once, rather than refused or timed out: worth asking again. */
+  dropped: boolean
+  constructor(status: number, message: string, dropped = false) {
     super(message)
     this.status = status
+    this.dropped = dropped
   }
 }
 
@@ -140,11 +144,16 @@ const RETRIES = 6
 export async function api<T>(path: string): Promise<T> {
   if (typeof window !== "undefined" && (await detectBackend()) === "komari") {
     if (path === "/me") return (await fetchKomariMe()) as T
-    if (/^\/nodes\/\d+\/metrics/.test(path)) return (await fetchKomariHistory(path)) as T
+    if (/^\/nodes\/\d+\/metrics/.test(path)) return (await fetchKomariHistory(path, requestJSON)) as T
   }
+  return requestJSON<T>(`/api${path}`)
+}
+
+/** 统一处理两种后端的历史请求，为重试队列保留 HTTP 状态和断网标记。 */
+async function requestJSON<T>(url: string): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(`/api${path}`, { signal: AbortSignal.timeout(TIMEOUT) })
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) })
       if (!res.ok) throw await failure(res)
       if (res.status === 204) return undefined as T
       // A 200 carrying HTML is a proxy's page, not the hub's JSON.
@@ -159,7 +168,7 @@ export async function api<T>(path: string): Promise<T> {
       // here aborts a request.
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")
       if (!timedOut || attempt === RETRIES) {
-        throw new ApiError(0, "网络连接失败，稍后再试")
+        throw new ApiError(0, "网络连接失败，稍后再试", !timedOut)
       }
     }
   }
@@ -181,17 +190,30 @@ export async function api<T>(path: string): Promise<T> {
  * sliver growing from the right edge.
  */
 export const SPEED_WINDOW = 10 * 60_000
-// 额外保留窗口左缘前 15 秒与紧邻的一条历史锚点，确保 10 秒聚合与分钟桶跨越窗口边界时左侧不留缺口。
-const SPEED_LEAD = 15_000
+/** How far back entries are kept: a bucket more than is drawn, so that the line starts at the left edge (`lineFrom`). */
+export const SPEED_KEPT = SPEED_WINDOW + 90_000
 type Speeds = Map<number, { rx: number; tx: number }>
 export const speedHistory: { at: number; speeds: Speeds }[] = []
 
 function trimSpeeds(now: number) {
-  const cutoff = now - SPEED_WINDOW - SPEED_LEAD
-  while (speedHistory.length > 1 && speedHistory[1].at <= cutoff) speedHistory.shift()
+  while (speedHistory.length && speedHistory[0].at < now - SPEED_KEPT) speedHistory.shift()
+}
+
+/** The entry of a list kept from an earlier page, until this one has its own. */
+let cachedEntry: (typeof speedHistory)[number] | null = null
+/** Figures to show at once, of the list an earlier page kept. No push: it says nothing of when, or of a node it lacks. */
+export function sampleCached(nodes: Node[]) {
+  if (speedHistory.length) return
+  sample(nodes)
+  cachedEntry = speedHistory[0]
 }
 
 export function sample(nodes: Node[], at = Date.now()) {
+  if (cachedEntry && speedHistory[0] === cachedEntry) speedHistory.shift()
+  cachedEntry = null
+  // A clock set back leaves entries from its future: at the front of the line,
+  // they kept everything after them from being trimmed.
+  while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) speedHistory.pop()
   const speeds: Speeds = new Map()
   for (const n of nodes) {
     if (n.online && n.metrics) speeds.set(n.id, { rx: n.metrics.net_rx, tx: n.metrics.net_tx })
@@ -200,16 +222,17 @@ export function sample(nodes: Node[], at = Date.now()) {
   trimSpeeds(at)
 }
 
-/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time. */
-export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number }[] {
+/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
+export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number; silent: boolean }[] {
   const wanted = [...ids]
   return speedHistory.map(({ at, speeds }) => {
-    const total = { at, rx: 0, tx: 0 }
+    const total = { at, rx: 0, tx: 0, silent: true }
     for (const id of wanted) {
       const speed = speeds.get(id)
       if (speed) {
         total.rx += speed.rx
         total.tx += speed.tx
+        total.silent = false
       }
     }
     return total
@@ -217,11 +240,36 @@ export function throughput(ids: Iterable<number>): { at: number; rx: number; tx:
 }
 
 /**
+ * `line` from `start` on, its first point worked out between the entries either
+ * side of it, so that it begins at the very edge of the plot. What lies before
+ * is left out rather than clipped: a burst just past the edge otherwise set the
+ * scale and pressed the line in view flat.
+ */
+export function lineFrom(line: { at: number; rx: number; tx: number }[], start: number) {
+  const first = line.findIndex((s) => s.at >= start)
+  if (first < 0) return []
+  if (first === 0 || line[first].at === start) return line.slice(first)
+  const a = line[first - 1], b = line[first]
+  const k = (start - a.at) / (b.at - a.at)
+  return [{ at: start, rx: a.rx + (b.rx - a.rx) * k, tx: a.tx + (b.tx - a.tx) * k }, ...line.slice(first)]
+}
+
+/**
  * A history query (`/nodes/{id}/metrics`), queued. The hub answers a fifth
  * concurrent one with 503 rather than queueing it, and this page asks for
  * several at once -- the throughput fill, the cards' latency, a node page --
  * so they wait here instead, two at a time, and a 503 is tried again shortly,
- * three times at most.
+ * three times at most. One lost on the network is too, sooner and once more:
+ * left to its card's next round, on a line that dropped three in ten, nine cards
+ * took up to a minute to fill. A timeout is not, having had its tries (`api`).
+ *
+ * `DEAD` lost in a row with no answer between is no longer a bad line but none.
+ * Then the queue rests, on the same waits, what was lost back in it: it goes on as
+ * soon as one is through, and fails as a whole when the waits are up. Each
+ * query asking five times over greeted a hub coming back with six times as many,
+ * and each giving up at once left 30 cards empty for 15 seconds over half a
+ * second offline. It still goes two at a time: with one alone sent ahead, a query
+ * left hanging on a dead connection held up all the others.
  *
  * In three ranks, each first come first served: a node page's charts, which
  * someone is waiting on; then the cards' latency; then the throughput fill,
@@ -234,42 +282,93 @@ export function throughput(ids: Iterable<number>): { at: number; rx: number; tx:
  * bottom of 100 nodes, the strips in view waited 19 seconds behind the rest.
  */
 const HISTORY_AT_ONCE = 2
+const AGAIN = [300, 600, 1200, 2400]
+const DEAD = 8
+/** History queries lost on the network since the last one answered, */
+let lost = 0
+/** how often the queue has rested since then, and the rest it is taking. */
+let rests = 0
+let resting: ReturnType<typeof setTimeout> | undefined
+/** How often it has given up. */
+let givenUp = 0
 export type HistoryRank = "high" | "normal" | "low"
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
-type HistoryJob = { run: () => void; rank: number }
+type HistoryJob = { run: () => void; fail: (e: ApiError) => void; rank: number }
 const historyQueue: HistoryJob[] = []
 let historyRunning = 0
 function historyPump() {
-  while (historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
+  while (!resting && historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
     historyRunning++
     historyQueue.shift()!.run()
   }
+  // All dropped as unwanted: the next to come has every try of its own.
+  if (!historyRunning && !historyQueue.length) rests = 0
 }
+/** Puts `job` in the queue behind those of its rank. */
+function enqueue(job: HistoryJob) {
+  const behind = historyQueue.findIndex((other) => other.rank < job.rank)
+  historyQueue.splice(behind < 0 ? historyQueue.length : behind, 0, job)
+}
+/** `job` was lost with the line gone: the queue rests before it asks again, or gives up. */
+function rest(job: HistoryJob, e: ApiError) {
+  enqueue(job)
+  // The other of two under way: the queue is resting already.
+  if (resting) return
+  const wait = AGAIN[rests++]
+  if (wait) {
+    resting = setTimeout(() => hurry(rests), wait)
+    return
+  }
+  rests = 0
+  givenUp++
+  for (const each of historyQueue.splice(0)) each.fail(e)
+}
+/**
+ * Ends the queue's rest, with all its tries ahead of it again: for a chart just
+ * opened, not to be told it failed on the last of others' tries.
+ */
+export function hurry(rested = 0) {
+  rests = rested
+  clearTimeout(resting)
+  resting = undefined
+  historyPump()
+}
+// The browser says the line is back before the rest is over.
+globalThis.addEventListener?.("online", () => hurry())
 /** A queued history query given up because its `wanted` said no when its turn came. */
 export class Unwanted extends Error {}
 export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: () => boolean } = {}, attempt = 0): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const unwanted = () => !!opts.wanted && !opts.wanted()
     const run = () => {
-      if (opts.wanted && !opts.wanted()) {
+      if (unwanted()) {
         historyRunning--
         historyPump()
         return reject(new Unwanted(path))
       }
+      const before = givenUp
       api<T>(path)
-        .then(resolve, (e: unknown) => {
-          if (e instanceof ApiError && e.status === 503 && attempt < 3) {
-            setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), 1500 * (attempt + 1))
-          } else reject(e)
+        .then((answer) => {
+          lost = rests = 0
+          resolve(answer)
+        }, (e: unknown) => {
+          if (!(e instanceof ApiError)) return reject(e)
+          if (e.dropped) lost++
+          // Refused, but the refusal came through.
+          else if (e.status) lost = rests = 0
+          // Not one still under way as the others gave up: it goes with them.
+          if (e.dropped && lost >= DEAD && before === givenUp) return rest(job, e)
+          const wait = e.dropped ? (lost < DEAD ? AGAIN[attempt] : 0) : e.status === 503 ? [1500, 3000, 4500][attempt] : 0
+          if (wait) setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), wait)
+          else reject(e)
         })
         .finally(() => {
           historyRunning--
           historyPump()
         })
     }
-    const rank = RANKS[opts.rank ?? "normal"]
-    const behind = historyQueue.findIndex((job) => job.rank < rank)
-    if (behind < 0) historyQueue.push({ run, rank })
-    else historyQueue.splice(behind, 0, { run, rank })
+    const job: HistoryJob = { run, rank: RANKS[opts.rank ?? "normal"], fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
+    enqueue(job)
     historyPump()
   })
 }
@@ -287,6 +386,7 @@ const BACKFILL_MAX = 48
  * the history, or one that keeps it from anonymous visitors, simply adds none.
  */
 export async function backfill(ids: number[], from: number, to: number) {
+  expected = false
   if (!ids.length || ids.length > BACKFILL_MAX || to - from < 60_000) return
   // Only where a minute is missing, which a tab hidden for a few seconds
   // leaves none of: each return to the page asked for every node's history,
@@ -298,18 +398,52 @@ export async function backfill(ids: number[], from: number, to: number) {
     again = [ids, from, to]
     return
   }
-  if (widestGap(from, to) <= 60_000) return
+  // Nor twice for the same stretch of the same nodes. What a hub did not have,
+  // or keeps from visitors, stays a hole, and with the stream refused by a proxy
+  // every poll came back to it: 390 requests in a minute on 30 nodes. A round
+  // lost to a failure that may pass is asked again, a minute later.
+  const key = ids.join()
+  const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
+  if (widestGap(since, to) <= 60_000) return
   filling = true
+  tellFill()
+  let settled = false
   try {
-    await fill(ids, from, to)
+    settled = await fill(ids, from, to)
   } finally {
     filling = false
+    asked = { key, to, settled }
+    tellFill()
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
+/** Until the first list has come, whose arrival starts the first fill. */
+let expected = true
+/** Whether the line's history is on its way. */
+export const isFilling = () => filling || expected
+const fillWatchers = new Set<() => void>()
+/** Calls `fn` as a fill starts and as it ends, with what it brought on the line: drawn then, not on the next push. */
+export function onFill(fn: () => void): () => void {
+  fillWatchers.add(fn)
+  return () => void fillWatchers.delete(fn)
+}
+/** How often `onFill` has had something to tell: for one who comes to it late to see that it has missed something. */
+export const fillTurn = () => turns
+let turns = 0
+function tellFill() {
+  turns++
+  fillWatchers.forEach((fn) => fn())
+}
+/** The first list could not be had, nor then the history that comes after it. */
+export function noList() {
+  if (!expected) return
+  expected = false
+  tellFill()
+}
+let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -325,7 +459,8 @@ export function widestGap(from: number, to: number): number {
   return Math.max(widest, to - last)
 }
 
-async function fill(ids: number[], from: number, to: number) {
+/** False when a failure that may pass, the network's or the hub's own, left the stretch unanswered. */
+async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   type Bucket = { ts: number; net_rx: number; net_tx: number }
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
   const answers: { id: number; metrics: Bucket[]; step: number }[] = []
@@ -337,8 +472,8 @@ async function fill(ids: number[], from: number, to: number) {
           .then((h) => ({ id, metrics: h?.metrics ?? [], step: h?.step ?? 60 }))))
       answers.push(...got)
     }
-  } catch {
-    return
+  } catch (e) {
+    return e instanceof ApiError && e.status >= 400 && e.status < 500
   }
   const filled = new Map<number, Speeds>()
   const addPoint = (at: number, id: number, b: Bucket) => {
@@ -351,7 +486,7 @@ async function fill(ids: number[], from: number, to: number) {
     const anchorFloor = from - Math.max(step * 1000 * 2, 120_000)
     let anchor: { at: number; b: Bucket } | null = null
     for (const b of metrics) {
-      const at = b.ts * 1000 + (step * 1000) / 2
+      const at = b.ts * 1000 + (step * 1000) / 2 - hubOffset()
       if (at >= to) continue
       if (at < from) {
         if (at >= anchorFloor && (!anchor || at > anchor.at)) anchor = { at, b }
@@ -361,10 +496,11 @@ async function fill(ids: number[], from: number, to: number) {
     }
     if (anchor) addPoint(anchor.at, id, anchor.b)
   }
-  if (!filled.size) return
+  if (!filled.size) return true
   for (const [at, speeds] of filled) speedHistory.push({ at, speeds })
   speedHistory.sort((a, b) => a.at - b.at)
   trimSpeeds(Date.now())
+  return true
 }
 
 /** A malformed report must not remove every other node from the page. */
@@ -436,7 +572,7 @@ export function useNodes() {
     const cached = readNodesSnapshot<Node>()
     if (!cached) return null
     const safe = safeNodes(cached)
-    if (speedHistory.length === 0) sample(safe)
+    sampleCached(safe)
     return safe
   })
   const [error, setError] = useState<string | null>(null)
@@ -445,6 +581,9 @@ export function useNodes() {
   // on the fallback fetch the reconnect starts; a close allows a client to
   // re-query its state but cannot compel it.
   const [closed, setClosed] = useState(false)
+  // False while the list is still the snapshot of an earlier page, which lacks
+  // the nodes only an operator sees: one missing from it may yet arrive.
+  const [fresh, setFresh] = useState(false)
 
   useEffect(() => {
     let disposed = false
@@ -465,24 +604,27 @@ export function useNodes() {
       let basicsTimer: ReturnType<typeof setInterval> | null = null
       let retry: ReturnType<typeof setTimeout> | null = null
       let poll: ReturnType<typeof setInterval> | null = null
-      let basics: KomariNodeBasic[] = []
+      let basics: KomariNodeBasic[] | null = null
       let latestLive: KomariLivePayload | null = null
       let previous = new Map<number, Node>()
       let gap = true
 
       const emit = () => {
-        if (!basics.length && !latestLive) return
+        if (!basics) return
         const adapted = adaptKomariNodes(basics, latestLive)
         const safe = reuseNodes(previous, safeNodes(adapted))
         previous = new Map(safe.map((n) => [n.id, n]))
         const now = Date.now()
         if (gap && latestLive) {
-          void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_WINDOW, now)
+          void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_KEPT, now)
           gap = false
         }
-        sample(safe, now)
+        if (latestLive) sample(safe, now)
         whenStill("nodes", () => {
-          startTransition(() => setNodes(safe))
+          startTransition(() => {
+            setNodes(safe)
+            setFresh(true)
+          })
           setError(null)
           setClosed(false)
         })
@@ -496,7 +638,9 @@ export function useNodes() {
             emit()
           })
           .catch((e: Error) => {
-            if (!disposed) setError(e.message)
+            if (disposed) return
+            noList()
+            setError(e.message)
           })
       }
 
@@ -571,6 +715,7 @@ export function useNodes() {
             beat = null
           }
           if (disposed) return
+          gap = true
           poll ??= setInterval(pollRpcLive, 3000)
           retry = setTimeout(connect, 4000)
         }
@@ -592,6 +737,7 @@ export function useNodes() {
       const resume = () => {
         pause()
         gap = true
+        latestLive = null
         loadBasics()
         connect()
         basicsTimer = setInterval(loadBasics, 60_000)
@@ -599,7 +745,8 @@ export function useNodes() {
 
       const visibility = () => (document.hidden ? pause() : resume())
       document.addEventListener("visibilitychange", visibility)
-      resume()
+      if (document.hidden) loadBasics()
+      else resume()
 
       return () => {
         document.removeEventListener("visibilitychange", visibility)
@@ -621,11 +768,12 @@ export function useNodes() {
     let lastReceived = 0
     let previous = new Map<number, Node>()
     const receive = (list: Node[]) => {
+      learnClock(list)
       const safe = reuseNodes(previous, safeNodes(list))
       previous = new Map(safe.map((n) => [n.id, n]))
       const now = Date.now()
       lastReceived = now
-      if (gap) void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_WINDOW, now)
+      if (gap) void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_KEPT, now)
       gap = false
       sample(safe, now)
       // Not mid-way through a palette change, where a full re-render would stall it.
@@ -634,7 +782,10 @@ export function useNodes() {
         // scenes' frames rather than as one long task: the first, at 1 ms a card
         // on a desktop and several times that on a phone, took 77 ms for 30
         // nodes and 147 ms for 100; then each push.
-        startTransition(() => setNodes(safe))
+        startTransition(() => {
+          setNodes(safe)
+          setFresh(true)
+        })
         setError(null)
         setClosed(false)
       })
@@ -682,6 +833,7 @@ export function useNodes() {
         })
         .catch((e: Error) => {
           if (started !== epoch) return
+          noList()
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return
@@ -750,6 +902,8 @@ export function useNodes() {
       opened.onerror = () => opened.close()
       opened.onclose = () => {
         if (silent) clearTimeout(silent)
+        // Five seconds at least with nothing arriving: filled once it returns.
+        gap = true
         poll ??= setInterval(fetchOnce, 5000)
         retry = setTimeout(connect, 5000)
       }
@@ -801,7 +955,10 @@ export function useNodes() {
     document.addEventListener("visibilitychange", visibility)
     // A reload or a link away does not always hide the page first.
     addEventListener("pagehide", save)
-    resume()
+    // Opened in a background tab, it fetches once, for the title and the first
+    // look, and streams from when it is shown.
+    if (document.hidden) void fetchOnce()
+    else resume()
 
     return () => {
       document.removeEventListener("visibilitychange", visibility)
@@ -816,5 +973,5 @@ export function useNodes() {
     }
   }, [])
 
-  return { nodes, error, closed }
+  return { nodes, fresh, error, closed }
 }

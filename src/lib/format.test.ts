@@ -4,8 +4,8 @@
 //
 // Nothing imports it, so the bundle never includes it.
 import {
-  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, money, osName, pair, pct, percent, quarters,
-  RATE_FLOOR, rateAxis, sinceSeen, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
+  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
+  loads, price, rateAxis, share, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
 } from "./format.ts"
 
 let failed = 0
@@ -83,16 +83,16 @@ const axis = (low: number, high: number) => {
   const { domain, ticks } = rateAxis(low, high)
   return [domain.map(axisBytes), ticks.map(axisBytes)]
 }
-eq(axis(209, 70 * 1024 ** 2), [["1 KB", "100 MB"], ["1 KB", "10 KB", "100 KB", "1 MB", "10 MB", "100 MB"]],
-   "空闲 209 B/s 落在标了的底上，突发 70 MB/s")
-eq(axis(744, 229 * 1024 ** 2), [["1 KB", "1 GB"], ["1 KB", "100 KB", "10 MB", "1 GB"]], "七档隔一档标")
-eq(axis(300, 1.5 * 1024 ** 3), [["1 KB", "10 GB"], ["10 KB", "1 MB", "100 MB", "10 GB"]], "八档从顶往下数")
-eq(axis(5 * 1024 ** 2, 80 * 1024 ** 2), [["1 MB", "100 MB"], ["1 MB", "10 MB", "100 MB"]], "底随最慢的速率上移")
-eq(axis(1100, 5100), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "不到一档时也有一档")
-eq(axis(1024, 1024), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "正好落在档上")
-eq(axis(0, 0), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "全是零")
-eq(axis(Infinity, 0), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "空窗口：最小值的初值是 Infinity")
-eq(RATE_FLOOR, 1024, "底是 1 KB/s")
+eq(axis(209, 70 * 1024 ** 2), [["100 B", "100 MB"], ["100 B", "10 KB", "1 MB", "100 MB"]], "空闲 209 B/s，突发 70 MB/s：七档隔一档标")
+eq(axis(744, 9 * 1024 ** 2), [["100 B", "10 MB"], ["100 B", "1 KB", "10 KB", "100 KB", "1 MB", "10 MB"]], "六档逐档标")
+eq(axis(300, 1.5 * 1024 ** 3), [["100 B", "10 GB"], ["100 B", "10 KB", "1 MB", "100 MB", "10 GB"]], "九档从顶往下数")
+eq(axis(5 * 1024 ** 2, 80 * 1024 ** 2), [["100 KB", "100 MB"], ["100 KB", "1 MB", "10 MB", "100 MB"]], "底随最慢的速率上移，低它一整档")
+eq(axis(1100, 5100), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "过了 1 KB/s 仍是同一条轴")
+eq(axis(1024, 1024), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "正好落在档上")
+// No lower than 10 KB/s at the top: an agent's own reports are not a peak.
+eq(axis(400, 700), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "只有上报流量的节点仍显得空闲")
+eq(axis(0, 0), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "全是零")
+eq(axis(Infinity, 0), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "空窗口：最小值的初值是 Infinity")
 
 // timeTicks: round clock values, phased on local midnight rather than the epoch,
 // and never more than requested.
@@ -182,7 +182,26 @@ eq(Math.round(sinceSeen({ last_seen: Date.now() / 1000 - 300 })), 300, "旧 hub 
   else process.env.TZ = zone
 }
 
+// share: one decimal under ten, by what is written: 9.97 is "10", not "10.0".
+eq([0, 0.04, 9.94, 9.95, 9.97, 56.4, 209, 999.4].map(share), ["0.0", "0.0", "9.9", "10", "10", "56", "209", "999"].map((s) => `${s}\u00a0%`), "百分比")
+eq(share(47400), ">999\u00a0%", "远超上限的不写到底")
+
+// price: a card's row has no room for the cents of a thousand, nor are they true of a converted amount.
+eq(price(10.8, "CNY"), "¥10.80", "小额照写")
+eq(price(999.5, "CNY"), "¥999.50", "一千以下留角分")
+eq(price(4800.4, "CNY"), "¥4,800", "一千以上不写角分")
+eq([price(880, "CNY"), price(120, "USD"), price(7, "USD")], ["¥880", "US$120", "US$7"], "整数不写「.00」")
+eq(price(754.13, "CNY", true), "≈¥754", "折算的过百不写角分")
+eq(price(37.16, "CNY", true), "≈¥37.16", "折算的小额照写")
+eq(price(1200, "JPY"), "JP¥1,200", "日元照旧")
+
+// loads: at most four characters each, so the line fits the narrowest card.
+eq(loads([0, 0.126, 9.99]), "0.00 0.13 9.99", "负载不到 10 留两位小数")
+eq(loads([9.996, 12.34, 99.94]), "10.0 12.3 99.9", "两位数留一位，进位后也算")
+eq(loads([99.96, 128.4, 1024]), "100 128 1024", "三位数不留小数")
+
 eq(uptime(0), "—", "没上报过就不写时长")
+eq(uptime(25), "不到 1 分", "刚启动的机器不写 0 分")
 eq(uptime(90), "1 分", "不足一小时")
 eq(uptime(3 * 3600 + 25 * 60), "3 小时 25 分", "不足一天")
 eq(uptime(2 * 86400 + 5 * 3600), "2 天 5 小时", "超过一天不再写分钟")
@@ -219,6 +238,59 @@ eq(osName("Debian GNU/Linux 12 (bookworm)"), "Debian 12", "发行版名去掉代
 eq(cpuName("Intel(R) Xeon(R) CPU E5-2680 8-Core Processor"), "Intel Xeon E5-2680", "CPU 名去掉商标和核数")
 eq(pct(100), "100\u00a0%", "百分数保留不换行空格")
 eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
+
+// mirrored: a rate axis folded about nothing at all, out above and in below, so
+// that a rate stands as far from the middle on either side.
+for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
+  [[0, 0], [366, 1.8e3], [0, 3e3], [2e5, 9e6], [313, 5.3e3], [313, 7e6], [313, 38e6], [313, 7e7], [313, 107e6], [313, 2e9], [313, 2e10], [313, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
+  const axis = make(low, high)
+  const m = mirrored(axis)
+  const what = `对称轴 ${make.name} ${low}–${high}`
+  // The outermost label says how far the axis reaches; none so near the middle's as to run into it.
+  eq(m.rate(m.ticks[m.ticks.length - 1]), Math.round(axis.ticks[axis.ticks.length - 1]), `${what}：最外一档有标签`)
+  eq(m.ticks.every((t, i) => !i || t - m.ticks[i - 1] >= m.domain[1] / 6), true, `${what}：标签不挤在一起`)
+  eq(m.domain[0], -m.domain[1], `${what}：上下一样高`)
+  eq(m.up(axis.domain[1]), m.domain[1], `${what}：最高档在顶端`)
+  eq(m.down(axis.domain[1]), m.domain[0], `${what}：最高档在底端`)
+  eq([m.up(0), m.down(0), m.rate(0)], [0, 0, 0], `${what}：中线就是没有流量`)
+  eq(m.ticks.includes(0), true, `${what}：中线有刻度`)
+  eq(m.ticks, m.ticks.map((t) => 0 - t).reverse().map((t) => t + 0), `${what}：刻度上下对称`)
+  eq(m.ticks.length >= 3 && m.ticks.length <= 7, true, `${what}：每边 1 到 3 条，实得 ${m.ticks.length}`)
+  // Read back, a tick is one of the axis's own round figures, the same on both sides.
+  eq(m.ticks.every((t) => [0, ...axis.ticks].some((v) => m.rate(t) === Math.round(v))), true, `${what}：刻度读数是整档`)
+  // Faster is always further out, slow rates included.
+  const rates = [0, 1, 50, 209, 366, 742, 1023, 1024, 5e3, 1e5, 1e6, 1e8].filter((v) => v <= axis.domain[1])
+  eq(rates.every((v, i) => !i || m.up(v) > m.up(rates[i - 1])), true, `${what}：越快离中线越远`)
+}
+// The means of four idle nodes, in and out, on axes that hold their peaks and a
+// speed test: two lines, each clear of the middle, on the panel's 63 px a side.
+for (const [rx, tx] of [[313, 769], [742, 366], [554, 397], [920, 1013], [1030, 1100], [10300, 11000], [2e5, 1.1e5]]) for (const high of [1.8e3, 5.3e3, 8e6, 7e7, 2e9].filter((h) => h > rx && h > tx)) {
+  const m = mirrored(snugRateAxis(Math.min(rx, tx), high))
+  const [above, below] = [m.up(tx), -m.down(rx)].map((d) => (d / m.domain[1]) * 63)
+  eq(above >= 4 && below >= 4, true, `↓${rx} ↑${tx} 峰值 ${high}：两条线都离开中线，实得 ${above.toFixed(1)}、${below.toFixed(1)} px`)
+  // And in its lower part while the node does nothing else: not drawn up into activity.
+  if (rx < 1500) eq(Math.max(above, below) <= 63 * 0.6, true, `↓${rx} ↑${tx} 峰值 ${high}：空闲的节点仍显得空闲`)
+}
+
+// The slowest minute of an idle node wanders about 1 KB/s: as it leaves the
+// window, no other line moves.
+for (const high of [5.3e3, 8e6, 7e7]) eq(snugRateAxis(1030, high), snugRateAxis(1000, high), `峰值 ${high}：最慢一桶越过 1 KB/s，轴不变`)
+
+eq([-3, 0, 1, 7].map(expiryText), ["已过期 3 天", "今天到期", "1 天后到期", "7 天后到期"], "到期的说法")
+
+// The latency trend keeps a jump where it happened, at the levels the line had:
+// a mean over the same window drew a slope through values it never read.
+{
+  const jump = [...Array(40).fill(210), ...Array(40).fill(108)]
+  eq(rollingMedian(jump, 13), jump, "210 跳到 108，趋势线同一刻跳")
+  const spiky = Array.from({ length: 60 }, (_, i) => (i % 9 === 4 ? 180 : 100))
+  eq(rollingMedian(spiky, 13), Array(60).fill(100), "零星尖峰不带动趋势线")
+  const swing = Array.from({ length: 60 }, (_, i) => 35 + ((i * 7) % 22))
+  const trend = rollingMedian(swing, 13).slice(6, -6) as number[]
+  eq(Math.max(...trend) - Math.min(...trend) <= 6, true, "来回摆动的线，趋势线是平的")
+  eq(rollingMedian([100, null, 102, 104, null], 3), [100, null, 103, 103, null], "超时处留空，也不参与计算")
+  eq(rollingMedian([null, null], 5), [null, null], "全是超时")
+}
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

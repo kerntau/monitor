@@ -1,7 +1,8 @@
-import { memo, startTransition, useCallback, useEffect, useMemo, useState } from "react"
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { clockFor } from "@/lib/format"
+import { overviewLines } from "@/lib/overview"
 import { axisWidth, CHART_MARGIN, isDense, niceAxis, PALETTE, pct, RING, timeAxis } from "./chart"
 import { Plot, type Row, type Series, type ValueAxis } from "./Plot"
 import { RangeControl, type Range } from "./RangeControl"
@@ -108,7 +109,13 @@ export const LatencyChart = memo(function LatencyChart({
     if (final) setZoom(next)
     else startTransition(() => setZoom(next))
   }, [window])
-  const reset = useCallback(() => setZoom(null), [])
+  const resetButton = useRef<HTMLButtonElement>(null)
+  const reset = useCallback(() => {
+    // The button goes with the zoom; focus on it goes to the tab beside it
+    // rather than to the top of the document.
+    if (document.activeElement === resetButton.current) document.getElementById("node-tab-latency")?.focus({ preventScroll: true })
+    setZoom(null)
+  }, [])
   const zoomed = view !== null
   useEffect(() => {
     if (!zoomed) return
@@ -197,8 +204,9 @@ export const LatencyChart = memo(function LatencyChart({
           const name = names.get(id)
           if (name === undefined) return null
           return (
-            <div key={key} className="whitespace-nowrap" style={{ color: style(id).stroke }}>
-              {name} <span className="text-foreground">{figure(row, key)}</span>
+            <div key={key} className="flex gap-1.5 whitespace-nowrap" style={{ color: style(id).stroke }}>
+              <span className="min-w-0 truncate">{name}</span>
+              <span className="shrink-0 text-foreground">{figure(row, key)}</span>
             </div>
           )
         })}
@@ -207,13 +215,33 @@ export const LatencyChart = memo(function LatencyChart({
     [clock, keys, names, style],
   )
 
+  // The same in words for a screen reader, while the arrow keys move the cursor.
+  const [said, setSaid] = useState("")
+  const onActive = useCallback(
+    (row: Row | null, keyed: boolean) => {
+      setSaid(row && keyed ? [clock(row.ts), ...keys.flatMap((key) => {
+        const name = names.get(Number(key.slice(1)))
+        return name === undefined ? [] : [`${name} ${figure(row, key)}`]
+      })].join("，") : "")
+    },
+    [clock, keys, names],
+  )
+
+  // The whole window in small, for the zoom's track: each probe's trend, on one
+  // scale, at no more points than the track has room to show.
+  const overview = useMemo(() => {
+    const drawn = overviewLines(rows, probes.map((p) => `m${p.id}`), window, 300)
+    return probes.map((p, i) => ({ key: String(p.id), d: drawn[i], stroke: style(p.id).stroke }))
+  }, [rows, probes, window, style])
+
   const inset = useMemo(() => ({ left: CHART_MARGIN.left + axisWidth(narrow), right: CHART_MARGIN.right }), [narrow])
 
   return (
     <div
       className="flex h-full flex-col gap-2"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && view) {
+        // The first Escape puts away a cursor the arrow keys placed.
+        if (e.key === "Escape" && view && !e.defaultPrevented) {
           e.stopPropagation()
           reset()
         }
@@ -227,10 +255,11 @@ export const LatencyChart = memo(function LatencyChart({
               {clock(view[0])} – {clock(view[1])}
             </span>
             <button
+              ref={resetButton}
               type="button"
               onClick={reset}
               data-tip="重置缩放 (Esc)"
-              className={`inline-flex min-h-6 items-center rounded-md border px-2 text-xs text-foreground hover:bg-muted ${RING}`}
+              className={`tap inline-flex min-h-6 touch:min-h-9 items-center rounded-md border px-2 text-xs text-foreground hover:bg-muted ${RING}`}
             >
               重置缩放
             </button>
@@ -238,13 +267,14 @@ export const LatencyChart = memo(function LatencyChart({
           controls,
         )}
       <div className="min-h-0 flex-1 text-muted-foreground">
-        <Plot rows={drawn} time={time} value={yAxis} series={series} tip={tip} label="网络延迟" />
+        <Plot rows={drawn} time={time} value={yAxis} series={series} tip={tip} focusable onActive={onActive} label="网络延迟，左右方向键查看各时段" />
       </div>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
       {/* Drag either handle, or the window between them, to zoom into a
           stretch of the trend. Left off a phone, where a handle small enough
           to fit under the chart is too small for a finger and the ranges above
           already offer the hour. */}
-      {!narrow && <RangeControl window={window} value={view} onChange={zoomTo} label={clock} inset={inset} />}
+      {!narrow && <RangeControl window={window} value={view} onChange={zoomTo} label={clock} lines={overview} inset={inset} />}
     </div>
   )
 })

@@ -5,6 +5,34 @@
 @source "../src/components";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant touch {
+  @media (pointer: coarse), (max-width: 39.9375rem) {
+    @slot;
+  }
+}
+/* 在强制配色模式中保留图表颜色。 */
+@utility keep-colors {
+  forced-color-adjust: none;
+}
+/* 触屏控件的点击范围至少高 44 像素。 */
+@utility tap {
+  @media (pointer: coarse), (max-width: 39.9375rem) {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: max(100%, 44px);
+      transform: translateY(-50%);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .pond,
+  .scene-still-pond { display: none; }
+}
 
 /* 现代中性高对比色板：浅色 Alabaster 陶瓷白 / 深色 Obsidian 曜石黑，
    配清透语义状态色（翡翠绿在线、冰川蓝下行、靛紫上行、琥珀预警、玫瑰红告急）。 */

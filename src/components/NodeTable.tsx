@@ -6,8 +6,10 @@ import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { TRAFFIC_WARN, type SortKey } from "@/lib/filter"
-import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { slide } from "@/lib/bar"
+import { room } from "@/lib/room"
+import { HOT, TRAFFIC_WARN, type SortKey } from "@/lib/filter"
+import { bytes, cycle, FOREVER, loads, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -23,21 +25,20 @@ const COLUMNS_NO_PING = "grid grid-cols-[minmax(12rem,2.4fr)_minmax(5.5rem,1fr)_
 /** A percentage over a thin bar: red past 90 %, amber past `warn`, eased on the compositor like Meter.tsx. */
 const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: string; warn?: number }) {
   if (pct === null) return <span className="text-muted-foreground">—</span>
-  const filled = Math.min(100, Math.max(0, pct))
-  const hot = pct >= 90
+  const hot = pct >= HOT
   const warned = !hot && warn !== undefined && pct >= warn
   return (
     <div className="min-w-0">
       <div className={cn("tnum text-[13px] font-medium", hot && "text-hot", warned && "text-warn")}>
         {formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
       </div>
-      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
+      <div className="keep-colors mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn(
             "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
             hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/80",
           )}
-          style={{ transform: `translateX(${filled - 100}%)` }}
+          style={{ transform: slide(pct, 4) }}
         />
       </div>
       {foot && <div className="tnum mt-1 truncate text-[11px] text-muted-foreground">{foot}</div>}
@@ -112,7 +113,7 @@ export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen, s
           <SortHeader label="内存" sortKey="mem" activeSort={sort} onSort={onSort} />
           <SortHeader label="硬盘" sortKey="disk" activeSort={sort} onSort={onSort} />
           <SortHeader label="网速" sortKey="speed" activeSort={sort} onSort={onSort} />
-          {ping && <SortHeader label="延迟" sortKey="ping" activeSort={sort} asc onSort={onSort} />}
+          {ping && <SortHeader label="延迟 (ms)" sortKey="ping" activeSort={sort} asc onSort={onSort} />}
           <SortHeader label="本期流量" sortKey="traffic" activeSort={sort} onSort={onSort} />
           {price
             ? <SortHeader label="价格 · 剩余" sortKey="price" activeSort={sort} onSort={onSort} />
@@ -140,6 +141,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
 }) {
   const pick = (both: { cny: number; usd: number }) => (primary === "CNY" ? money(both.cny, "CNY") : money(both.usd, "USD"))
   const m = n.metrics
+  const mem = room(n, "mem")
+  const disk = room(n, "disk")
   const used = monthUsage(n)
   const usedLabel = trafficBytes(used, n.traffic_base)
   const days = daysLeft(n)
@@ -195,13 +198,13 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
         </div>
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m ? m.cpu : null} foot={m ? m.load.map((x) => x.toFixed(2)).join(" ") : undefined} />
+        <Bar pct={m ? m.cpu : null} foot={m ? loads(m.load) : undefined} />
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m ? percent(m.mem_used, m.mem_total) : null} foot={m ? bytes(m.mem_total) : undefined} />
+        <Bar pct={mem.pct} foot={bytes(mem.total)} />
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m ? percent(m.disk_used, m.disk_total) : null} foot={m ? bytes(m.disk_total) : undefined} />
+        <Bar pct={disk.pct} foot={bytes(disk.total)} />
       </div>
       {/* The arrows a fifth of the way to the text colour: as the page's own
           rx/tx they were 3.6:1 on the light palette, under text's 4.5:1. */}

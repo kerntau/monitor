@@ -26,13 +26,13 @@ export function EmptyState({ icon: Icon, title, children, action, alert = false 
           <Icon className="size-[18px]" />
         </span>
       )}
-      <p className="text-sm font-medium">{title}</p>
+      <p className="max-w-full text-sm font-medium wrap-anywhere">{title}</p>
       {children && <p className="text-xs leading-relaxed text-muted-foreground">{children}</p>}
       {action && (
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus sm:h-8 sm:text-xs"
+          className="tap mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-focus sm:h-8 sm:text-xs"
         >
           {ActionIcon && <ActionIcon className="size-3.5" />}
           {action.label}

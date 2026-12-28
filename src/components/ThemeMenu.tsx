@@ -11,7 +11,7 @@ export function ThemeMenu({ dark, onToggle }: { dark: boolean; onToggle: () => v
       onClick={onToggle}
       aria-label={label}
       data-tip={label}
-      className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors outline-none hover:border-border hover:bg-card hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:size-8"
+      className="tap inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors outline-none hover:border-border hover:bg-card hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:size-8"
     >
       {dark ? <SunIcon className="size-[18px]" /> : <MoonIcon className="size-[18px]" />}
     </button>

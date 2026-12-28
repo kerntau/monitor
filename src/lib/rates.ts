@@ -53,9 +53,7 @@ const CHECK = 3600_000
 /** At most this long between asking the sources, whatever the cache says. */
 const FRESH = 6 * 3600_000
 
-/** Today in the visitor's calendar, as the sources write a date: 2026-11-13. */
-const today = () => new Date().toLocaleDateString("sv-SE")
-/** The day before `date`, in the same form. */
+/** The day before `date`, both as the sources write a date: 2026-11-13. */
 const dayBefore = (date: string) => new Date(new Date(`${date}T12:00:00`).getTime() - 86400_000).toLocaleDateString("sv-SE")
 
 function cached(): (Rates & { at: number }) | null {
@@ -72,12 +70,19 @@ function cached(): (Rates & { at: number }) | null {
  * publish a day's rates some hours into the next, so rates dated yesterday
  * are current; older ones, or ones fetched on an earlier day, are asked for
  * again. And never kept longer than six hours either way.
+ *
+ * Nor asked for twice in an hour, whatever their date: over a weekend, with
+ * only the ECB in reach, Friday's are the newest there are, and every return to
+ * the tab asked all three sources again.
  */
-function current(saved: Rates & { at: number }): boolean {
-  const now = today()
-  return Date.now() - saved.at < FRESH
-    && new Date(saved.at).toLocaleDateString("sv-SE") === now
-    && saved.date >= dayBefore(now)
+export function current(saved: Rates & { at: number }, now = Date.now()): boolean {
+  const age = now - saved.at
+  if (age < 0) return false
+  // A minute under the hour: the hourly look comes round a moment before the
+  // answer it is to replace is an hour old.
+  if (age < CHECK - 60_000) return true
+  const day = (at: number) => new Date(at).toLocaleDateString("sv-SE")
+  return age < FRESH && day(saved.at) === day(now) && saved.date >= dayBefore(day(now))
 }
 
 async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {
@@ -93,14 +98,24 @@ async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {
   return { cny, date: String(date).slice(0, 10), live: true }
 }
 
+/** How long the sources are left alone once none could be reached: behind some
+ * networks none ever can, and every return to the tab asked all three again. */
+const RETRY = 10 * 60_000
+let failedAt = -Infinity
+
 /**
  * Every source at once, and the newest day any of them has. A CDN may hand out
  * a copy a day or two old, and one source may lag another; asking all of them
  * and keeping the latest is what makes the page move on to each new day.
+ *
+ * With none in reach they are left alone for `RETRY`.
  */
-async function fetchRates(): Promise<Rates | null> {
+export async function fetchRates(now = Date.now()): Promise<Rates | null> {
+  if (now >= failedAt && now - failedAt < RETRY) return null
   const answers = await Promise.allSettled(SOURCES.map(ask))
-  return mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+  const rates = mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+  if (!rates) failedAt = now
+  return rates
 }
 
 /**

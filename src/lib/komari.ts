@@ -392,7 +392,7 @@ export async function fetchKomariNodeBasics(): Promise<KomariNodeBasic[]> {
 }
 
 /** 适配主题 `/nodes/{id}/metrics?...` 历史资源与延迟查询到 Komari `/api/records/*`。 */
-export async function fetchKomariHistory(path: string): Promise<unknown> {
+export async function fetchKomariHistory(path: string, read: <T>(url: string) => Promise<T>): Promise<unknown> {
   const match = path.match(/^\/nodes\/(\d+)\/metrics(?:\?(.*))?$/)
   if (!match) return {}
   const id = Number(match[1])
@@ -405,17 +405,10 @@ export async function fetchKomariHistory(path: string): Promise<unknown> {
   const needMetrics = series === "all" || series === "metrics"
   const needPing = series === "all" || series === "ping"
 
+  const params = new URLSearchParams({ uuid, hours: String(hours) })
   const [loadData, pingData] = await Promise.all([
-    needMetrics
-      ? fetch(`/api/records/load?uuid=${encodeURIComponent(uuid)}&hours=${hours}`, { signal: AbortSignal.timeout(20_000) })
-          .then((r) => (r.ok ? (r.json() as Promise<{ data?: { records?: KomariLoadRecord[] } }>) : null))
-          .catch(() => null)
-      : Promise.resolve(null),
-    needPing
-      ? fetch(`/api/records/ping?uuid=${encodeURIComponent(uuid)}&hours=${hours}`, { signal: AbortSignal.timeout(20_000) })
-          .then((r) => (r.ok ? (r.json() as Promise<{ data?: { records?: KomariPingRecord[]; tasks?: KomariPingTask[] } }>) : null))
-          .catch(() => null)
-      : Promise.resolve(null),
+    needMetrics ? read<{ data?: { records?: KomariLoadRecord[] } }>(`/api/records/load?${params}`) : null,
+    needPing ? read<{ data?: { records?: KomariPingRecord[]; tasks?: KomariPingTask[] } }>(`/api/records/ping?${params}`) : null,
   ])
 
   const out: Record<string, unknown> = {}

@@ -1,4 +1,4 @@
-import { history, Unwanted } from "@/lib/api"
+import { history, Unwanted } from "./api.ts"
 
 export type DetailPoint = {
   ts: number
@@ -59,8 +59,10 @@ const cacheKey = (nodeId: number, tab: DetailTabKey, hours: number) => `${nodeId
 
 export function estimateDetailPoints(tab: DetailTabKey, hours: number, measuredWidth?: number): number {
   const vw = typeof innerWidth === "number" ? innerWidth : 1280
-  const across = measuredWidth || Math.max(200, Math.min(vw, 1320) - (vw >= 640 ? 98 : 66))
-  const panel = tab === "resources" && vw >= 1024 ? (across - 40) / 2 : across
+  // In rem, as the page's own breakpoints are.
+  const from = (rem: number) => (typeof matchMedia === "function" ? matchMedia(`(min-width: ${rem}rem)`).matches : vw >= rem * 16)
+  const across = measuredWidth || Math.max(200, Math.min(vw, 1320) - (from(40) ? 98 : 66))
+  const panel = tab === "resources" && from(64) ? (across - 40) / 2 : across
   const per = tab === "resources" && hours >= 24 ? 2 : 1
   return Math.min(1440, Math.max(60, Math.round(panel / per)))
 }
@@ -114,7 +116,16 @@ export function acquireDetailHistory(
     }
     created.promise = history<DetailHistory>(
       `/nodes/${nodeId}/metrics?hours=${hours}&points=${points}&series=${series}`,
-      { rank: "high", wanted: () => created.refs > 0 },
+      {
+        rank: "high",
+        wanted: () => {
+          if (created.refs > 0) return true
+          // Given up now, not once its promise has settled: a page opened in
+          // between would join a request that is never sent.
+          if (INFLIGHT.get(key) === created) INFLIGHT.delete(key)
+          return false
+        },
+      },
     )
       .then((answer) => {
         writeHistoryCache(tab, { node: nodeId, hours, attempt: 0, history: answer, failed: "", at: Date.now() })

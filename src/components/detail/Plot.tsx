@@ -1,7 +1,9 @@
 import {
-  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent,
+  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent,
   type ReactNode,
 } from "react"
+
+import { inView, nearest } from "@/lib/cursor"
 
 /**
  * The page's charts, drawn as one SVG each: the resource panels and the
@@ -15,18 +17,23 @@ import {
  */
 
 export type Row = { ts: number } & Record<string, unknown>
-export type Scale = "linear" | "log" | "sqrt"
+export type Scale = "linear" | "sqrt"
 
 export type Series =
-  /** A line through `key`'s numbers. A missing value breaks it, unless `connect`. */
-  | { kind: "line"; key: string; stroke: string; dash?: string; width?: number; opacity?: number; connect?: boolean; solo?: boolean; active?: boolean }
+  /**
+   * A line through `key`'s numbers. A missing value breaks it, unless `connect`.
+   * `place` is where on the value axis a number goes, for an axis that is not in
+   * the numbers' own unit.
+   */
+  | { kind: "line"; key: string; place?: (v: number) => number; stroke: string; dash?: string; width?: number; opacity?: number; connect?: boolean; solo?: boolean; active?: boolean }
   /** A line filled down to the axis floor. */
   | { kind: "area"; key: string; stroke: string; fillOpacity: number; width?: number; solo?: boolean; active?: boolean }
-  /** The range `key`'s `[low, high]` pairs span, filled, its upper edge drawn faintly. */
-  | { kind: "band"; key: string; fill: string; fillOpacity: number; stroke?: string; strokeOpacity?: number; connect?: boolean }
+  /** The range `key`'s `[low, high]` pairs span, filled, the edge of the highs drawn faintly. */
+  | { kind: "band"; key: string; place?: (v: number) => number; fill: string; fillOpacity: number; stroke?: string; strokeOpacity?: number; connect?: boolean }
 
 export type TimeAxis = { domain: [number, number]; ticks: number[]; format: (ts: number) => string }
-export type ValueAxis = { domain: [number, number]; ticks: number[]; format: (v: number) => string; scale?: Scale; width: number }
+/** `middle` is the tick both halves of a folded axis start from, ruled solid. */
+export type ValueAxis = { domain: [number, number]; ticks: number[]; format: (v: number) => string; scale?: Scale; width: number; middle?: number }
 
 /** Room right of the plot for the last time label, centred on its tick, and above it for the top one. */
 export const MARGIN = { top: 4, right: 16, bottom: 0, left: 0 }
@@ -39,17 +46,22 @@ const CHAR = 6.6
 // One cursor for every chart sharing a `sync` name: the resource panels sit in
 // a grid of the same width, so the minute under the pointer in one is shown in
 // all of them.
-type Shared = { ts: number | null; listeners: Set<() => void> }
+//
+// A cursor is a time rather than a row's place, since each refresh moves the
+// rows on by one, and whether the arrow keys put it there.
+type At = { ts: number; keyed: boolean } | null
+const sameAt = (a: At, b: At) => a?.ts === b?.ts && a?.keyed === b?.keyed
+type Shared = { at: At; listeners: Set<() => void> }
 const shared = new Map<string, Shared>()
 function sharedOf(name: string): Shared {
   let s = shared.get(name)
-  if (!s) shared.set(name, (s = { ts: null, listeners: new Set() }))
+  if (!s) shared.set(name, (s = { at: null, listeners: new Set() }))
   return s
 }
-function setShared(name: string, ts: number | null) {
+function setShared(name: string, at: At) {
   const s = sharedOf(name)
-  if (s.ts === ts) return
-  s.ts = ts
+  if (sameAt(s.at, at)) return
+  s.at = at
   s.listeners.forEach((fn) => fn())
 }
 const noSync = () => () => {}
@@ -70,33 +82,26 @@ function useWidth() {
 }
 
 function yScale(axis: ValueAxis, top: number, bottom: number) {
-  const f = axis.scale === "log" ? Math.log10 : axis.scale === "sqrt" ? Math.sqrt : (v: number) => v
+  const f = axis.scale === "sqrt" ? Math.sqrt : (v: number) => v
   const [d0, d1] = axis.domain
-  const a = f(axis.scale === "log" ? Math.max(d0, 1e-9) : Math.max(d0, axis.scale === "sqrt" ? 0 : d0))
+  const a = f(axis.scale === "sqrt" ? Math.max(d0, 0) : d0)
   const b = f(d1)
   const span = b - a || 1
   return (v: number) => {
-    const c = axis.scale === "log" ? Math.max(v, d0, 1e-9) : axis.scale === "sqrt" ? Math.max(v, 0) : v
+    const c = axis.scale === "sqrt" ? Math.max(v, 0) : v
     return bottom - ((f(c) - a) / span) * (bottom - top)
   }
-}
-
-/** The index of the row nearest `ts`, by binary search over rows ordered in time. */
-function nearest(rows: Row[], ts: number): number {
-  let lo = 0
-  let hi = rows.length - 1
-  if (hi < 0) return -1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (rows[mid].ts < ts) lo = mid
-    else hi = mid
-  }
-  return Math.abs(rows[lo].ts - ts) <= Math.abs(rows[hi].ts - ts) ? lo : hi
 }
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
 
 type Geometry = { w: number; h: number; left: number; right: number; top: number; bottom: number; x: (ts: number) => number; y: (v: number) => number }
+
+/** Where a series draws a number of its own. */
+const yOf = (s: Series, g: Geometry) => {
+  const place = s.kind === "area" ? undefined : s.place
+  return place ? (v: number) => g.y(place(v)) : g.y
+}
 
 function paths(rows: Row[], series: Series[], g: Geometry) {
   return series.map((s) => {
@@ -105,6 +110,7 @@ function paths(rows: Row[], series: Series[], g: Geometry) {
     const dots: [number, number][] = []
     let run: [number, number][] = []
     let runLow: [number, number][] = []
+    const y = yOf(s, g)
     const flush = () => {
       if (run.length) {
         if (s.kind === "line") segs.push("M" + run.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join("L"))
@@ -127,14 +133,14 @@ function paths(rows: Row[], series: Series[], g: Geometry) {
       const x = g.x(r.ts)
       if (s.kind === "band") {
         if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number") {
-          run.push([x, g.y(v[1])])
-          runLow.push([x, g.y(v[0])])
+          run.push([x, y(v[1])])
+          runLow.push([x, y(v[0])])
         } else if (!s.connect) flush()
         continue
       }
       if (typeof v === "number") {
-        run.push([x, g.y(v)])
-        if (s.solo && (r.solo as Record<string, true> | undefined)?.[s.key]) dots.push([x, g.y(v)])
+        run.push([x, y(v)])
+        if (s.solo && (r.solo as Record<string, true> | undefined)?.[s.key]) dots.push([x, y(v)])
       } else if (!(s.kind === "line" && s.connect)) flush()
     }
     flush()
@@ -166,8 +172,12 @@ export type PlotProps = {
   sync?: string
   /** Reached by Tab, its cursor moved with the arrow keys. */
   focusable?: boolean
-  /** The hovered row, for a readout drawn elsewhere (the panel's title row). */
-  onActive?: (row: Row | null) => void
+  /**
+   * The hovered row, for a readout drawn elsewhere (the panel's title row), and
+   * whether the arrow keys chose it: only then is it said to a screen reader,
+   * which a pointer crossing the plot would have talking all the while.
+   */
+  onActive?: (row: Row | null, keyed: boolean) => void
   /** A box pinned to the plot's top beside the cursor, for the hovered row. */
   tip?: (row: Row) => ReactNode
   label?: string
@@ -194,8 +204,8 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
   const drawn = useMemo(() => (g ? paths(rows, series, g) : []), [rows, series, g])
   const ticks = useMemo(() => (g ? fitTicks(time, g) : []), [time, g])
 
-  // The hovered row: this chart's own, or the one its sync group points at.
-  const [own, setOwn] = useState<number | null>(null)
+  // The hovered minute: this chart's own, or the one its sync group points at.
+  const [own, setOwn] = useState<At>(null)
   const group = useSyncExternalStore(
     sync
       ? (fn) => {
@@ -204,15 +214,21 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           return () => s.listeners.delete(fn)
         }
       : noSync,
-    () => (sync ? sharedOf(sync).ts : null),
+    () => (sync ? sharedOf(sync).at : null),
   )
-  const active = sync ? (group === null ? -1 : nearest(rows, group)) : own === null ? -1 : own
+  const cursor = sync ? group : own
+  const view = useMemo(() => inView(rows, time.domain), [rows, time.domain])
+  // Zoomed or moved on from where it stands, the cursor is out of sight with it.
+  const active = cursor === null || cursor.ts < time.domain[0] || cursor.ts > time.domain[1] ? -1 : nearest(rows, cursor.ts, view)
   const row = active >= 0 ? rows[active] : null
+  const keyed = row !== null && cursor !== null && cursor.keyed
 
   const point = useCallback(
-    (i: number | null) => {
-      if (sync) setShared(sync, i === null ? null : rows[i]?.ts ?? null)
-      else setOwn(i)
+    (i: number | null, keyed = false) => {
+      const to = i === null ? undefined : rows[i]
+      const at = to ? { ts: to.ts, keyed } : null
+      if (sync) setShared(sync, at)
+      else setOwn((was) => (sameAt(was, at) ? was : at))
     },
     [sync, rows],
   )
@@ -220,7 +236,7 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     if (sync) setShared(sync, null)
   }, [sync])
 
-  useEffect(() => onActive?.(row), [row, onActive])
+  useEffect(() => onActive?.(row, keyed), [row, keyed, onActive])
 
   // Cache the SVG's viewport x-offset on pointer enter/down so pointermove
   // computes the hovered row with zero synchronous layout reads.
@@ -236,48 +252,64 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     return () => removeEventListener("scroll", clear)
   }, [])
 
-  const at = (e: PointerEvent<SVGSVGElement>) => {
-    if (!g || !rows.length) return null
-    const left = svgLeft.current ?? (svgLeft.current = e.currentTarget.getBoundingClientRect().left)
-    const x = e.clientX - left
-    if (x < g.left - 8 || x > g.right + 8) return null
-    const [t0, t1] = time.domain
-    const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
-    return nearest(rows, ts)
-  }
+  const at = useCallback(
+    (clientX: number) => {
+      if (!g || !box.current) return null
+      const left = svgLeft.current ?? (svgLeft.current = box.current.getBoundingClientRect().left)
+      const x = clientX - left
+      if (x < g.left - 8 || x > g.right + 8) return null
+      const [t0, t1] = time.domain
+      const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
+      return nearest(rows, ts, view)
+    },
+    [box, g, rows, time.domain, view],
+  )
+  // Where a mouse rests on the plot: when the data or the stretch of time under
+  // it changes, the cursor is the minute it now points at. The arrow keys take
+  // the cursor from it until it moves again.
+  const resting = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (resting.current !== null) point(at(resting.current))
+  }, [at, point])
   // A finger's cursor stays until a tap anywhere else.
   const touched = useRef(false)
   useEffect(() => {
     if (!touched.current) return
     const away = (e: Event) => {
-      if (!box.current?.contains(e.target as Node)) {
-        touched.current = false
-        point(null)
-      }
+      if (box.current?.contains(e.target as Node)) return
+      touched.current = false
+      // On another chart of the group it has moved the cursor, not left it.
+      if (sync && (e.target as Element).closest?.(`[data-sync="${sync}"]`)) return
+      point(null)
     }
     addEventListener("pointerdown", away)
     return () => removeEventListener("pointerdown", away)
   })
 
   const onKey = (e: KeyboardEvent<SVGSVGElement>) => {
-    if (!rows.length) return
-    const now = active < 0 ? rows.length - 1 : active
+    const [first, last] = view
+    if (last < first) return
+    const now = active < 0 ? last : active
     const go = (i: number) => {
       e.preventDefault()
-      point(Math.max(0, Math.min(rows.length - 1, i)))
+      const to = Math.max(first, Math.min(last, i))
+      resting.current = null
+      point(to, true)
     }
     if (e.key === "ArrowLeft") go(active < 0 ? now : now - 1)
     else if (e.key === "ArrowRight") go(active < 0 ? now : now + 1)
-    else if (e.key === "Home") go(0)
-    else if (e.key === "End") go(rows.length - 1)
-    else if (e.key === "Escape" && active >= 0) {
+    else if (e.key === "Home") go(first)
+    else if (e.key === "End") go(last)
+    // Only its own: with the cursor under a resting mouse, Escape is for
+    // whatever else it closes, the zoom above all.
+    else if (e.key === "Escape" && keyed) {
       e.preventDefault()
       point(null)
     }
   }
 
   return (
-    <div ref={box} className="relative h-full w-full">
+    <div ref={box} data-sync={sync} className="relative h-full w-full">
       {g && (
         <svg
           width={w}
@@ -287,22 +319,27 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           aria-label={label}
           tabIndex={focusable ? 0 : undefined}
           onKeyDown={focusable ? onKey : undefined}
-          onBlur={focusable ? () => point(null) : undefined}
+          // Only the cursor the keys placed goes with the focus: a tap on another
+          // chart of the group takes the focus as it moves the cursor there.
+          onBlur={focusable ? () => { if (keyed) point(null) } : undefined}
           onPointerEnter={(e) => {
             svgLeft.current = e.currentTarget.getBoundingClientRect().left
           }}
           onPointerMove={(e) => {
-            if (e.pointerType === "mouse" || touched.current) point(at(e))
+            if (e.pointerType === "mouse") resting.current = e.clientX
+            else if (!touched.current) return
+            point(at(e.clientX))
           }}
           onPointerDown={(e) => {
             svgLeft.current = e.currentTarget.getBoundingClientRect().left
             if (e.pointerType === "mouse") return
             touched.current = true
-            point(at(e))
+            point(at(e.clientX))
           }}
           onPointerLeave={(e) => {
             if (e.pointerType === "mouse") {
               svgLeft.current = null
+              resting.current = null
               point(null)
             }
           }}
@@ -360,7 +397,7 @@ const Frame = memo(function Frame({ g, value, time, ticks }: { g: Geometry; valu
         const y = g.y(v)
         return (
           <g key={v}>
-            <line x1={g.left} x2={g.right} y1={y} y2={y} className="stroke-border" strokeDasharray="3 3" />
+            <line x1={g.left} x2={g.right} y1={y} y2={y} className={v === value.middle ? "stroke-foreground/25" : "stroke-border"} strokeDasharray={v === value.middle ? undefined : "3 3"} />
             <text x={g.left - 8} y={y} textAnchor="end" dominantBaseline="central">
               {value.format(v)}
             </text>
@@ -379,7 +416,6 @@ const Frame = memo(function Frame({ g, value, time, ticks }: { g: Geometry; valu
 /** The hovered minute: a dashed line down the plot and a dot on each line at it. */
 function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] }) {
   const x = g.x(row.ts)
-  if (x < g.left - 1 || x > g.right + 1) return null
   return (
     <g pointerEvents="none">
       <line x1={x} x2={x} y1={g.top} y2={g.bottom} stroke="color-mix(in srgb, var(--foreground) 24%, transparent)" strokeDasharray="3 3" />
@@ -387,7 +423,7 @@ function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] })
         if (s.kind === "band" || s.active === false) return null
         const v = row[s.key]
         if (typeof v !== "number") return null
-        return <circle key={s.key} cx={x} cy={g.y(v)} r={3} fill={s.stroke} stroke="var(--background)" strokeWidth={2} />
+        return <circle key={s.key} cx={x} cy={yOf(s, g)(v)} r={3} fill={s.stroke} stroke="var(--background)" strokeWidth={2} />
       })}
     </g>
   )
@@ -401,17 +437,17 @@ function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] })
 function Tip({ g, x, children }: { g: Geometry; x: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
+  const room = g.right - g.left
   useLayoutEffect(() => {
     if (ref.current) setWidth(ref.current.offsetWidth)
-  }, [children])
-  const room = g.right - g.left
+  }, [children, room])
   let left = x + 10
   if (left + width > g.right) left = x - 10 - width
   left = Math.max(g.left, Math.min(left, g.right - width))
   return (
     <div
       ref={ref}
-      className="glass-popover tnum pointer-events-none absolute z-10 rounded-xl px-2.5 py-1.5 text-xs text-foreground"
+      className="glass-popover tnum pointer-events-none absolute z-10 w-max rounded-xl px-2.5 py-1.5 text-xs text-foreground"
       style={{ top: g.top, left, maxWidth: room, visibility: width ? "visible" : "hidden" }}
     >
       {children}

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 
 import { tickClock, timeTicks } from "@/lib/format"
 import { MARGIN, type Row, type TimeAxis } from "./Plot"
@@ -150,7 +150,7 @@ export function decimalAxis(max: number): { domain: [number, number]; ticks: num
   return { domain: [0, top], ticks }
 }
 
-const narrowQuery = "(max-width: 639px)"
+const narrowQuery = "(max-width: 39.9375rem)"
 const subscribe = (change: () => void) => {
   const media = matchMedia(narrowQuery)
   media.addEventListener("change", change)
@@ -215,25 +215,28 @@ export function Swatch({ color, dash }: { color: string; dash?: string }) {
  *
  * The row is also where `readout`, the hovered or touched minute's line
  * (`ReadoutLine`), is drawn, over the title, while the pointer is on the plot.
- * `announce` is for the one panel that takes keyboard focus (the CPU's): its
- * arrow keys move the cursor, and `said`, the same minute as words, is read out
- * by a screen reader from a hidden live region. Only while its plot holds
- * keyboard focus: the panels beside it share the cursor, and a mouse over any
- * of them would otherwise have it talking.
+ * `note` is what the title's metric is measured against, or its peak, in
+ * figures beside the name.
+ * `said` is for the one panel that takes keyboard focus (the CPU's): the minute
+ * its arrow keys chose, in words, read out by a screen reader from a hidden live
+ * region, and empty while a pointer moves the cursor.
  */
-export function Panel({ title, keys, readout, announce = false, said, children }: {
+export function Panel({ title, note, keys, readout, said, className = "", children }: {
   title: string
+  note?: string
   keys?: Key[]
   readout?: ReactNode
-  announce?: boolean
-  said?: string | null
+  said?: string
+  className?: string
   children: ReactNode
 }) {
-  const [keyed, setKeyed] = useState(false)
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
-        <h3 className={`truncate text-xs leading-4 font-medium text-muted-foreground ${readout ? "pointer-events-none opacity-0" : ""}`}>{title}</h3>
+        <h3 className={`truncate text-xs leading-4 font-medium text-muted-foreground ${readout ? "pointer-events-none opacity-0" : ""}`}>
+          {title}
+          {note && <span className="tnum ml-2 font-normal text-muted-foreground">{note}</span>}
+        </h3>
         {keys && (
           <div className={`flex shrink-0 items-center gap-3 text-[11px] leading-4 text-muted-foreground ${readout ? "invisible" : ""}`}>
             {keys.map((k) => (
@@ -246,17 +249,9 @@ export function Panel({ title, keys, readout, announce = false, said, children }
         )}
         {readout}
       </div>
-      <div
-        className="h-40 w-full text-muted-foreground"
-        onFocus={announce ? (e) => setKeyed(e.target.matches(":focus-visible")) : undefined}
-        onBlur={announce ? () => setKeyed(false) : undefined}
-      >
-        {children}
-      </div>
-      {announce && (
-        <span className="sr-only" aria-live="polite" aria-atomic="true">
-          {keyed ? said : ""}
-        </span>
+      <div className="h-40 w-full text-muted-foreground">{children}</div>
+      {said !== undefined && (
+        <span className="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
       )}
     </div>
   )
@@ -285,4 +280,4 @@ export function Placeholder({ className, tone = "muted", children }: {
 }
 
 /** The focus ring every control on the page draws, after the theme's own buttons. */
-export const RING = "outline-none focus-visible:ring-[3px] focus-visible:ring-focus"
+export const RING = "outline-none focus-visible:ring-2 focus-visible:ring-focus"

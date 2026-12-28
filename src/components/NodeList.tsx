@@ -10,7 +10,7 @@ import { Toolbar, type View } from "@/components/Toolbar"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
-import { NO_FILTERS, STATUSES, type Filters, type Status } from "@/lib/filter"
+import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
 import { cn } from "@/lib/utils"
 
 // The table is 68 rem wide; below 1280 px it was cut off at its right edge, so
@@ -37,11 +37,12 @@ function useWide() {
  * tabs once the operator has grouped anything, search and order at its end --
  * and the cards under it.
  */
-export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+export function NodeList({ nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
   /** How many nodes are in each state, of those the group and country leave. */
   counts: Record<Status, number>
   /** Every node, in the operator's order. */
   nodes: Node[]
+  authed: boolean
   groups: string[]
   ungrouped: number
   /** The group tab in force: null for all of them, "" for the ungrouped. */
@@ -49,7 +50,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   /** What the filters leave, in the order picked. */
   shown: Node[]
   filters: Filters
-  onFilters: (filters: Filters) => void
+  onFilters: (choice: FilterChoice) => void
   onOpen: OpenNode
   onPrefetch?: () => void
   toolbar: boolean
@@ -60,6 +61,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   view: View
   onView: (view: View) => void
 }) {
+  const focusList = () => document.getElementById("nodes")?.focus({ preventScroll: true })
   const narrowed = filters.group !== null || filters.region !== null || filters.query.trim() !== "" || filters.status !== null
   // A state no node is in has nothing to show, and is left out -- unless it is
   // the one picked, which stays so it can be let go of.
@@ -112,7 +114,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             ref={groupStripRef}
             role="group"
             aria-label="分组"
-            className="glass-pill flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-xl p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="glass-pill flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-xl p-0.5 touch:p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map(([value, label, count]) => (
               <button
@@ -120,9 +122,9 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                 // the 全部 tab can share.
                 key={value === null ? "*" : `=${value}`}
                 aria-pressed={group === value}
-                onClick={() => onFilters({ ...filters, group: value, region: null })}
+                onClick={() => onFilters({ group: value, region: null })}
                 className={cn(
-                  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm transition-all outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset max-sm:h-9",
+                  "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm transition-all outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset touch:h-9",
                   group === value ? "bg-foreground/10 font-medium text-foreground shadow-xs dark:bg-white/15" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -137,9 +139,10 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         {filters.region !== null && (
           <button
             type="button"
-            onClick={() => onFilters({ ...filters, region: null })}
+            onClick={() => { focusList(); onFilters({ region: null }) }}
+            aria-label={`清除地区筛选：${countryName(filters.region)}`}
             data-tip="清除地区筛选"
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-marker/55 bg-marker/12 px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:border-marker focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3"
+            className="tap inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-marker/55 bg-marker/12 px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:border-marker focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3"
           >
             <Flag code={filters.region} named className="h-2.5 w-3.5 rounded-[2px]" />
             {countryName(filters.region)}
@@ -149,16 +152,19 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         {/* The chips grow to a fingertip's height on a phone; 28px is enough
             for a pointer, not for a thumb. */}
         {states.length > 0 && (
-          <div role="group" aria-label="状态" className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="状态" className="flex flex-wrap items-center gap-1.5 touch:gap-y-2">
             {states.map(([key, label]) => {
               const on = filters.status === key
               return (
                 <button
                   key={key}
                   aria-pressed={on}
-                  onClick={() => onFilters({ ...filters, status: on ? null : key })}
+                  onClick={() => {
+                    if (on && !counts[key]) focusList()
+                    onFilters({ status: on ? null : key })
+                  }}
                   className={cn(
-                    "glass-pill inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3",
+                    "glass-pill tap inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3",
                     on
                       ? "!border-ring font-medium text-foreground"
                       : "text-muted-foreground hover:border-ring hover:text-foreground",
@@ -177,14 +183,14 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
 
       {nodes.length === 0 ? (
         <div className="py-10">
-          <EmptyState icon={ServerIcon} title="还没有节点">在 hub 后台添加节点并装好 agent，节点上报后会出现在这里。</EmptyState>
+          <EmptyState icon={ServerIcon} title="还没有节点">{authed ? "在后台添加节点并安装探针，首次上报后会在这里显示。" : "站点还没有公开任何节点。"}</EmptyState>
         </div>
       ) : shown.length === 0 ? (
         <div className="py-10">
           <EmptyState
             icon={SearchIcon}
             title={filters.query.trim() ? `没有名称或备注含「${filters.query.trim()}」的节点` : "没有符合条件的节点"}
-            action={narrowed ? { label: "清除筛选", onClick: () => onFilters({ ...NO_FILTERS, sort: filters.sort }) } : undefined}
+            action={narrowed ? { label: "清除筛选", onClick: () => { focusList(); onFilters({ ...NO_FILTERS, sort: filters.sort }) } } : undefined}
           >
             {narrowed ? `换个关键词或筛选条件，或清除筛选看全部 ${nodes.length} 台。` : undefined}
           </EmptyState>
@@ -201,7 +207,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             primary={primary}
             onOpen={onOpen}
             sort={filters.sort}
-            onSort={(sort) => onFilters({ ...filters, sort })}
+            onSort={(sort) => onFilters({ sort })}
           />
         </div>
       ) : (

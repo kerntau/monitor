@@ -2,6 +2,7 @@ import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
 import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
+import { room } from "./room.ts"
 import { monthUsage } from "./traffic.ts"
 
 /** The orders the list can be put in. `default` is the operator's own. */
@@ -27,8 +28,8 @@ export const isSortKey = (v: unknown): v is SortKey => SORTS.some(([key]) => key
 // every node that has. The largest first, except the date nearest first.
 const RANK: Record<Exclude<SortKey, "default" | "name" | "ping" | "price">, (n: Node) => number | null> = {
   cpu: (n) => n.metrics?.cpu ?? null,
-  mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
-  disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
+  mem: (n) => room(n, "mem").pct,
+  disk: (n) => room(n, "disk").pct,
   traffic: (n) => {
     const used = monthUsage(n)
     // Against the quota where there is one; a plan without one ranks by what it
@@ -107,6 +108,14 @@ export function searchNodes(nodes: Node[], query: string): Node[] {
  */
 export type Filters = { group: string | null; region: string | null; query: string; sort: SortKey; status: Status | null }
 
+/**
+ * What a control chose, set on top of whatever the filters are by the time it
+ * is applied: two choices made before the page has redrawn both hold, and a
+ * choice back to what is still on screen counts as one.
+ */
+export type FilterChoice = Partial<Filters>
+export const chooseFilters = (choice: FilterChoice) => (filters: Filters): Filters => ({ ...filters, ...choice })
+
 export const NO_FILTERS: Filters = { group: null, region: null, query: "", sort: "default", status: null }
 
 /**
@@ -124,6 +133,8 @@ export type Status = (typeof STATUSES)[number][0]
 
 /** Past this share of its quota, a plan's traffic is a warning. */
 export const TRAFFIC_WARN = 80
+/** 资源占用和流量达到该百分比时显示红色提醒。 */
+export const HOT = 90
 /** Within this many days of its expiry, or past it, a node is expiring. */
 const EXPIRY_WARN = 7
 

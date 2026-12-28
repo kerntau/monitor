@@ -14,7 +14,8 @@ import { TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { bytes, cycle, daysUntil, FOREVER, loads, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { room, type Room } from "@/lib/room"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -272,6 +273,43 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
   a.node.country === b.node.country && a.name === b.name && a.os === b.os && a.virt === b.virt && a.arch === b.arch &&
   a.days === b.days && a.status.word === b.status.word && a.status.label === b.status.label && a.status.full === b.status.full && a.status.tone === b.status.tone)
 
+const capacity = ({ used, total }: Room) =>
+  !(total > 0) ? "—" : used === undefined ? bytes(total) : pair(used, total)
+
+/** 在卡片和详情共用资源用量与流量显示，未上报总量的资源不显示百分比。 */
+export function Meters({ node, className }: { node: Node; className: string }) {
+  const m = node.metrics
+  const used = monthUsage(node)
+  const mem = room(node, "mem")
+  const disk = room(node, "disk")
+  return (
+    <div className={cn("grid", className)}>
+      <Meter
+        label={node.cpu_cores > 0 ? `CPU ${node.cpu_cores} 核` : "CPU"}
+        pct={m ? m.cpu : null}
+        foot={m ? `负载 ${loads(m.load)}` : "—"}
+      />
+      <Meter
+        label="内存"
+        pct={mem.pct}
+        foot={capacity(mem)}
+      />
+      <Meter
+        label="硬盘"
+        pct={disk.pct}
+        foot={capacity(disk)}
+      />
+      <Meter
+        label="流量"
+        pct={node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null}
+        empty={FOREVER}
+        warn={TRAFFIC_WARN}
+        foot={node.traffic_limit > 0 ? pair(used, node.traffic_limit, node.traffic_base) : trafficBytes(used, node.traffic_base)}
+      />
+    </div>
+  )
+}
+
 /**
  * One node, as a card. Memoised: the list hands it the node object the last
  * push left unchanged (see reuseNodes) and one onOpen for every card, taking the
@@ -293,10 +331,6 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
 }) {
   const m = node.metrics
   const days = daysLeft(node)
-  const used = monthUsage(node)
-  const traffic = node.traffic_limit > 0
-    ? pair(used, node.traffic_limit, node.traffic_base)
-    : `${trafficBytes(used, node.traffic_base)} · ${FOREVER}`
 
   return (
     <Card
@@ -379,32 +413,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
               very ones still worth reading. Only the bars fade: fading the
               text as well left it near 2:1 against the card, too faint to read. */}
           <div className={cn("flex flex-1 flex-col", !node.online && "text-muted-foreground [&_.bg-muted]:opacity-40")}>
-          <div className="mt-4 mb-4 grid grid-cols-2 gap-x-4 gap-y-4">
-            {/* The core count belongs beside the word CPU: it is what the
-                percentage and the load averages are both measured against. */}
-            <Meter
-              label={`CPU ${node.cpu_cores} 核`}
-              pct={m ? m.cpu : null}
-              foot={m ? `负载 ${m.load.map((n) => n.toFixed(2)).join(" ")}` : "—"}
-            />
-            <Meter
-              label="内存"
-              pct={m ? percent(m.mem_used, m.mem_total) : null}
-              foot={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
-            />
-            <Meter
-              label="硬盘"
-              pct={m ? percent(m.disk_used, m.disk_total) : null}
-              foot={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
-            />
-            <Meter
-              label="流量"
-              pct={node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null}
-              empty={FOREVER}
-              warn={TRAFFIC_WARN}
-              foot={traffic}
-            />
-          </div>
+          <Meters node={node} className="mt-4 mb-4 grid-cols-2 gap-x-4 gap-y-4" />
 
           <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-3.5 text-xs">
             <span className="tnum inline-flex items-center gap-1.5 font-medium">

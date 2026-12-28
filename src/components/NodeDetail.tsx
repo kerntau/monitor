@@ -1,14 +1,15 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { daysLeft } from "@/components/NodeCard"
+import { daysLeft, deployed, Meters } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
 import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCharts"
 import {
   CHART_MARGIN, isDense, PALETTE, pct, Placeholder, RING, Swatch, axisWidth, binaryAxis, useNarrow,
 } from "@/components/detail/chart"
-import { history, Unwanted, type Node } from "@/lib/api"
-import { PingConfig, PingSummaryLines, probeLines, useNodePing } from "@/components/CardPing"
+import { history, hurry, Unwanted, type Node } from "@/lib/api"
+import { PingConfig, PingSummaryLines, useNodePing } from "@/components/CardPing"
+import { probeLines } from "@/lib/ping"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
   acquireDetailHistory, cancelIntentPrefetch, EMPTY_HISTORY, estimateDetailPoints, onIntentDown, onIntentEnter,
@@ -16,9 +17,10 @@ import {
   type DetailHistory, type DetailPingPoint, type DetailPoint, type DetailTabKey, type LoadedDetail,
 } from "@/lib/detail-cache"
 import {
-  axisTop, bytes, cycle, despike, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
-  RATE_FLOOR, sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
+  axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMedian, cpuName, FOREVER, money, osName, pair,
+  sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
+import { useHubOffset } from "@/lib/clock"
 import { monthUsage, trafficReset } from "@/lib/traffic"
 
 const TABS = [
@@ -30,15 +32,13 @@ type TabKey = DetailTabKey
 const EMPTY_PING_SERIES: { id: number; name: string; points: DetailPingPoint[]; loss: number }[] = []
 const EMPTY_METRIC_ROWS: (DetailPoint & {
   cpu_band: number[]
-  rx: number
-  tx: number
   rx_band: number[]
   tx_band: number[]
 })[] = []
 const EMPTY_CHART_ROWS = { chartRows: [] as { ts: number }[], solo: new Set<string>() }
 const EMPTY_PEAK: { cpu: number | null; net: { rx: number; tx: number } | null } = { cpu: null, net: null }
 const EMPTY_AXIS = { domain: [0, 1], ticks: [] as number[] }
-const EMPTY_AXES = { cpu: EMPTY_AXIS, mem: EMPTY_AXIS, counts: EMPTY_AXIS, rate: EMPTY_AXIS }
+const EMPTY_AXES = { cpu: EMPTY_AXIS, mem: EMPTY_AXIS, counts: EMPTY_AXIS, rate: { domain: [1, 10], ticks: [] as number[] } }
 const EMPTY_HAS = { swap: false, counts: false }
 const EMPTY_PING_ROWS: PingRow[] = []
 
@@ -86,12 +86,16 @@ function despikeWindow(points: { ts: number }[]): number {
 function Fact({ label, value }: { label: string; value?: React.ReactNode }) {
   if (value === null || value === undefined || value === "") return null
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-4 border-b border-dashed py-2 last:border-b-0">
-      <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="tnum min-w-0 text-right text-[13px] break-words">{value}</dd>
+    <div className="flex min-w-0 items-baseline gap-4 py-1.5">
+      <dt className="w-20 shrink-0 text-xs text-muted-foreground">{label}</dt>
+      <dd className="tnum min-w-0 text-[13px] break-words">{value}</dd>
     </div>
   )
 }
+
+// Moved to a line of its own before it breaks, and broken only where a line
+// cannot hold it: an IPv6 address or a cloud host's name is wider than a phone.
+const WHOLE = "inline-block max-w-full wrap-anywhere"
 
 /**
  * A fact's parts joined by " · ", each kept whole: a narrow column breaks
@@ -103,8 +107,9 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
   if (!kept.length) return null
   return kept.map((s, i) => (
     <span key={i}>
-      {i > 0 && " · "}
-      <span className="whitespace-nowrap">{s}</span>
+      {i > 0 && " "}
+      {/* The dot stays with the part before it, not on a line by itself. */}
+      <span className={WHOLE}>{i < kept.length - 1 ? `${s} ·` : s}</span>
     </span>
   ))
 }
@@ -113,14 +118,17 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
 function Facts({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="min-w-0">
-      <h2 className="mb-1 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">{title}</h2>
+      <h2 className="mb-1.5 text-[13px] font-medium">{title}</h2>
       <dl>{children}</dl>
     </section>
   )
 }
 
+// From `lg`, where the resource panels sit two across.
+const TWO_ACROSS = matchMedia("(min-width: 64rem)")
+
 // The series of a resource row a dot can mark, by key.
-const RESOURCE_KEYS = ["cpu", "mem_used", "swap_used", "rx", "tx", "disk_used", "tcp", "udp", "procs"] as const
+const RESOURCE_KEYS = ["cpu", "mem_used", "swap_used", "net_rx", "net_tx", "disk_used", "tcp", "udp", "procs"] as const
 
 type NodeChartsProps = {
   nodeId: number
@@ -138,7 +146,7 @@ type NodeChartsProps = {
 
 /**
  * The charts subtree, taking only primitive node fields so 2-second WebSocket
- * pushes update the facts sheet above without reconciling or diffing five SVGs.
+ * pushes update the figures around them without reconciling or diffing five SVGs.
  */
 const NodeCharts = memo(function NodeCharts({
   nodeId, online, goneSeconds, memTotal, swapTotal, diskTotal, historyDays, tab, tabSwitched, onTab, areaRef,
@@ -213,7 +221,7 @@ const NodeCharts = memo(function NodeCharts({
   }, [areaRef])
   // The resource panels sit two across from `lg`, 40 px apart. Read from the
   // viewport as the breakpoint is; `width` changing is what re-renders this.
-  const panelWidth = tab === "resources" && innerWidth >= 1024 ? (width - 40) / 2 : width
+  const panelWidth = tab === "resources" && TWO_ACROSS.matches ? (width - 40) / 2 : width
   const plot = Math.max(120, panelWidth - axisWidth(narrow) - CHART_MARGIN.right)
   // A panel spanning both columns, as the last one in an even place does.
   const widePlot = panelWidth === width ? null : Math.max(120, width - axisWidth(narrow) - CHART_MARGIN.right)
@@ -237,8 +245,8 @@ const NodeCharts = memo(function NodeCharts({
     }
     const cached = hot ?? existing
     const same = cached?.node === nodeId && cached.hours === hours && cached.attempt === attempt
-    // A refused window waits for the reader's retry rather than being asked for
-    // again on a timer.
+    // A refused window waits for the reader's retry, or the line's return
+    // (below), rather than being asked for again on a timer.
     if (same && cached.failed) return
     // Refreshed every bucket, and at most once a minute, the hub's own rate:
     // fetched only on a change of range, a page left open showed the morning's
@@ -315,6 +323,8 @@ const NodeCharts = memo(function NodeCharts({
         { rank: "high", wanted: () => active },
       )
     }
+    // Someone is waiting on this one, a prefetch of it under way included.
+    if (!refresh) hurry()
     req
       .then((next) => settle(next))
       .catch((e: unknown) => {
@@ -324,6 +334,16 @@ const NodeCharts = memo(function NodeCharts({
       })
     return cleanup
   }, [nodeId, hours, tab, attempt, tick, areaRef])
+  // On either tab: the one not on show would still say it had failed when opened.
+  useEffect(() => {
+    const again = () => {
+      const { resources, latency } = cache.current
+      if (!resources?.failed && !latency?.failed) return
+      setAttempts((a) => ({ resources: a.resources + (resources?.failed ? 1 : 0), latency: a.latency + (latency?.failed ? 1 : 0) }))
+    }
+    addEventListener("online", again)
+    return () => removeEventListener("online", again)
+  }, [])
 
   // Where the latency chart puts its zoom's controls, in the row above.
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null)
@@ -346,9 +366,10 @@ const NodeCharts = memo(function NodeCharts({
       // As far as the page runs on below the window, the floor can go when
       // the content shrinks: the page then shortens by no more than it can
       // without the browser clamping the scroll, so nothing jumps. At the top
-      // of the page that is all of it, which left 280 px of blank under the
-      // latency chart at 1440 x 900; scrolled to the foot, none of it.
-      const room = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY)
+      // of the page there is no scroll to clamp and all of the floor goes: in
+      // a window taller than the page it was kept, 200 px of blank between the
+      // chart and the facts. Scrolled to the foot, none of it.
+      const room = scrollY > 0 ? Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY) : Infinity
       setFloor((f) => {
         const held = f.key === floorKey ? f.height : 0
         if (height >= held) return height === held ? f : { key: floorKey, height }
@@ -363,6 +384,8 @@ const NodeCharts = memo(function NodeCharts({
   // bottom of the window: the page then shortens only out of sight, which
   // moves nothing on screen, and a phone, where the resources are a column of
   // five panels, is not left with a screen of blank under the latency chart.
+  // At the very top all of it goes, as above: a window taller than the page
+  // otherwise kept its blank.
   useEffect(() => {
     let frame = 0
     const relax = () => {
@@ -370,7 +393,7 @@ const NodeCharts = memo(function NodeCharts({
       const outer = region.current
       const inner = content.current
       if (!outer || !inner) return
-      const reach = Math.ceil(innerHeight - outer.getBoundingClientRect().top)
+      const reach = scrollY > 0 ? Math.ceil(innerHeight - outer.getBoundingClientRect().top) : 0
       setFloor((f) => {
         if (f.key !== floorKey || f.height <= inner.offsetHeight) return f
         const height = Math.max(inner.offsetHeight, Math.min(f.height, reach))
@@ -413,21 +436,16 @@ const NodeCharts = memo(function NodeCharts({
 
   // The hub answers in seconds; the time axis requires milliseconds. CPU and
   // each rate also span from their mean to their peak, which is the band drawn
-  // behind the line; without a peak the band has no height. The rates drawn are
-  // lifted to the floor of their log axis, which has no zero, while `net_rx` and
-  // `net_tx` keep the hub's figures for the tooltip.
+  // behind the line; without a peak the band has no height.
   const metricRows = useMemo(() => {
     const metrics = data?.metrics
     if (!metrics?.length) return EMPTY_METRIC_ROWS
-    const lift = (v: number) => Math.max(v, RATE_FLOOR)
     return metrics.map((p) => ({
       ...p,
       ts: p.ts * 1_000,
       cpu_band: [p.cpu, p.cpu_max ?? p.cpu],
-      rx: lift(p.net_rx),
-      tx: lift(p.net_tx),
-      rx_band: [lift(p.net_rx), lift(p.net_rx_max ?? p.net_rx)],
-      tx_band: [lift(p.net_tx), lift(p.net_tx_max ?? p.net_tx)],
+      rx_band: [p.net_rx, p.net_rx_max ?? p.net_rx],
+      tx_band: [p.net_tx, p.net_tx_max ?? p.net_tx],
     }))
   }, [data])
   // What the panels draw: the rows above, broken where the node was silent, and
@@ -488,7 +506,7 @@ const NodeCharts = memo(function NodeCharts({
       // From the slowest rate drawn to the highest peak, so the band stays
       // within the panel.
       rate: snugRateAxis(
-        metricRows.reduce((lo, m) => Math.min(lo, m.rx, m.tx), Infinity),
+        metricRows.reduce((lo, m) => Math.min(lo, m.net_rx, m.net_tx), Infinity),
         max((m) => Math.max(m.rx_band[1], m.tx_band[1])),
       ),
     }
@@ -576,10 +594,10 @@ const NodeCharts = memo(function NodeCharts({
     for (const s of pingSeries) {
       const windowSize = despikeWindow(s.points)
       const smoothed = despike(s.points.map((p) => p.latency), windowSize)
-      // The trend: a mean of the despiked samples over about a thirtieth of the
-      // window, so a series swinging 35-57 ms from one bucket to the next still
-      // reads as a level.
-      const trend = rollingMean(smoothed, Math.max(5, Math.round(s.points.length / 30)) | 1)
+      // The trend: the middle of the despiked samples over about a thirtieth of
+      // the window, so a series swinging 35-57 ms from one bucket to the next
+      // still reads as a level, and a route that changed as the step it was.
+      const trend = rollingMedian(smoothed, Math.max(5, Math.round(s.points.length / 30)) | 1)
       // The band spans the same outliers as the line, and with one probe on
       // screen it is what the axis is fitted to, so it is clipped alongside it
       // rather than left to pull the axis back open. The latency fills the
@@ -634,7 +652,7 @@ const NodeCharts = memo(function NodeCharts({
           the ranges smaller pills beneath -- drawn alike, the two rows read as
           one control wrapped onto a second line. */}
       <div ref={areaRef} id="node-charts" className="mt-2 space-y-3 scroll-mt-4 border-t pt-5">
-        {/* The charts' panels are headed h3, under this; the facts above are h2. */}
+        {/* The charts' panels are headed h3, under this; the facts below are h2. */}
         <h2 className="sr-only">图表</h2>
         {/* A tablist as the pattern has it: one tab stop, the arrows, Home and
             End moving between the tabs and choosing as they go. */}
@@ -670,7 +688,7 @@ const NodeCharts = memo(function NodeCharts({
               onPointerEnter={t.key !== tab ? () => { void prefetchDetailHistory(nodeId, t.key, picked[t.key]) } : undefined}
               onFocus={t.key !== tab ? () => { void prefetchDetailHistory(nodeId, t.key, picked[t.key]) } : undefined}
               onClick={() => onTab(t.key)}
-              className={`-mb-px inline-flex min-h-9 items-center border-b-2 px-0.5 text-sm transition-colors sm:min-h-8 ${RING} ${
+              className={`tap -mb-px inline-flex min-h-9 items-center border-b-2 px-0.5 text-sm transition-colors sm:min-h-8 ${RING} ${
                 tab === t.key
                   ? "border-foreground font-medium text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -681,9 +699,10 @@ const NodeCharts = memo(function NodeCharts({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Seven equal columns on a phone, so 1 年 does not drop to a row of
-              its own; spaced pills above it. */}
-          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-7 gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1">
+          {/* Seven columns on a phone, so 1 年 does not drop to a row of its
+              own, each as wide as its words and an equal share of what is left:
+              seven equal ones left "6 小时" none at 320 px. Spaced pills above it. */}
+          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-[repeat(7,auto)] gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
             {ranges.map((r) => (
               <button
                 key={r.hours}
@@ -693,7 +712,7 @@ const NodeCharts = memo(function NodeCharts({
                 onPointerLeave={r.hours !== hours ? () => cancelIntentPrefetch(nodeId, tab, r.hours) : undefined}
                 onPointerDown={r.hours !== hours ? (e) => onIntentDown(e.pointerType, e.button, nodeId, tab, r.hours) : undefined}
                 onClick={() => setPicked((all) => ({ ...all, [tab]: r.hours }))}
-                className={`inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-all sm:min-h-6 sm:px-2.5 ${RING} ${
+                className={`tap inline-flex min-h-9 touch:min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-all sm:min-h-6 sm:px-2.5 ${RING} ${
                   hours === r.hours
                     ? "bg-foreground/[0.08] font-medium text-foreground ring-1 ring-border dark:bg-white/[0.12]"
                     : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground dark:hover:bg-white/[0.06]"
@@ -712,11 +731,11 @@ const NodeCharts = memo(function NodeCharts({
               aria-checked={smooth}
               onClick={() => setSmooth((s) => !s)}
               data-tip="滤掉偶发的单点尖峰"
-              className={`inline-flex min-h-9 items-center gap-2 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground sm:min-h-6 ${RING}`}
+              className={`tap inline-flex min-h-9 items-center gap-2 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground sm:min-h-6 touch:min-h-9 ${RING}`}
             >
               <span
                 aria-hidden
-                className={`relative h-4 w-7 rounded-full transition-colors ${smooth ? "bg-primary" : "bg-muted ring-1 ring-border ring-inset"}`}
+                className={`keep-colors relative h-4 w-7 rounded-full transition-colors ${smooth ? "bg-primary" : "bg-muted ring-1 ring-border ring-inset"}`}
               >
                 <span
                   className={`absolute top-0.5 left-0.5 size-3 rounded-full shadow-sm transition-transform ${
@@ -764,8 +783,12 @@ const NodeCharts = memo(function NodeCharts({
                     <span>读取历史数据失败：{failed}</span>
                     <button
                       type="button"
-                      className={`rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
-                      onClick={() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))}
+                      className={`tap rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
+                      onClick={() => {
+                        // The button goes with the message it is in.
+                        document.getElementById(`node-tab-${tab}`)?.focus({ preventScroll: true })
+                        setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))
+                      }}
                     >
                       重试
                     </button>
@@ -800,7 +823,7 @@ const NodeCharts = memo(function NodeCharts({
                       {/* Under the chart: what it covers is picked at the top, what
                           is drawn in it is picked here. */}
                       {(pingSeries.length > 1 || pingSeries.some((s) => s.loss > 0)) && (
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 touch:gap-y-2">
                           {pingSeries.map((s) => {
                             const shown = !hiddenProbes.includes(s.id)
                             return (
@@ -811,7 +834,7 @@ const NodeCharts = memo(function NodeCharts({
                                 onClick={() =>
                                   setHiddenProbes((h) => (shown ? [...h, s.id] : h.filter((id) => id !== s.id)))
                                 }
-                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border/90 px-2.5 text-xs transition-all hover:border-ring sm:min-h-7 ${RING} ${
+                                className={`tap inline-flex min-h-9 touch:min-h-9 items-center gap-1.5 rounded-full border border-border/90 px-2.5 text-xs transition-all hover:border-ring sm:min-h-7 ${RING} ${
                                   shown ? "bg-foreground/[0.04] text-foreground dark:bg-white/[0.06]" : "bg-transparent opacity-45"
                                 }`}
                               >
@@ -914,9 +937,10 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   // same history the node's card draws its strips from (CardPing.tsx).
   const pingSettings = useContext(PingConfig)
   const pingEntry = useNodePing(node.id, pingSettings.hours, pingSettings.show)
+  const offset = useHubOffset()
   const pingLines = useMemo(
-    () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours) : []),
-    [pingSettings.show, pingEntry?.data, pingSettings.probes, pingSettings.hours],
+    () => (pingSettings.show ? probeLines(pingEntry, pingSettings.probes, pingSettings.hours, offset) : []),
+    [pingSettings.show, pingEntry, pingSettings.probes, pingSettings.hours, offset],
   )
   const warmLatencyTab = useCallback(() => {
     void prefetchDetailHistory(nodeId, "latency", 6)
@@ -942,48 +966,61 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     !node.expires_at
       ? { text: "长期" }
       : expired
-        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: "text-hot" }
-        : days !== null && days <= 7
-          ? { text: `${node.expires_at} 到期`, tone: "text-warn" }
-          : { text: `${node.expires_at} 到期` },
+        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: expiryTone(days) }
+        : { text: `${node.expires_at} ${days === 0 ? "今天到期" : "到期"}`, tone: expiryTone(days) },
   ]
   const goneSeconds = node.online ? 0 : Math.floor(sinceSeen(node) / 60) * 60
 
   return (
     <div className="space-y-4">
+      {/* How it is doing, then how that has gone, then what it is: the page
+          opened on a kernel version and a CPU model, and on a phone the charts
+          were a screen and more below them. */}
+      {deployed(node) && (
+        <div className="space-y-3">
+          <Meters node={node} className="grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4 md:gap-x-10" />
+          <dl className="flex flex-wrap gap-x-10 max-md:[&>*]:w-full md:[&_dt]:w-auto">
+            <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
+            <Fact label="延迟" value={pingNow} />
+          </dl>
+        </div>
+      )}
+
+      <NodeCharts
+        nodeId={node.id}
+        online={node.online}
+        goneSeconds={goneSeconds}
+        memTotal={node.mem_total}
+        swapTotal={node.swap_total}
+        diskTotal={node.disk_total}
+        historyDays={historyDays}
+        tab={tab}
+        tabSwitched={tabSwitchedFor === node.id}
+        onTab={setTab}
+        areaRef={area}
+      />
+
       {/* One flat grid of facts: one machine's spec sheet, where a box around
           a single topic would be just a box. Two across from md, one on a
           phone -- a kernel version or a CPU model needs about 270px to stay
-          whole. The cost sits under the traffic rather than in a third column:
-          two rows of its own beside the machine's seven left that column mostly
-          empty, and the two short lists stacked come out about as tall as the
-          machine's. */}
-      <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+          whole. */}
+      <div className="grid gap-x-10 gap-y-6 border-t pt-5 md:grid-cols-2">
       <Facts title="机器">
         <Fact label="系统" value={parts(osName(node.os), node.kernel)} />
         <Fact
           label="CPU"
-          value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
+          value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : node.cpu_cores > 0 ? `${node.cpu_cores} 核` : null}
         />
-        <Fact label="内存 / 硬盘" value={`${bytes(node.mem_total)} / ${bytes(node.disk_total)}`} />
-        <Fact
-          label="架构"
-          value={parts(node.arch, node.virt !== "none" ? node.virt : "", m ? `${m.procs} 进程` : "")}
-        />
-        <Fact label="负载" value={m ? m.load.map((n) => n.toFixed(2)).join(" · ") : null} />
-        <Fact
-          label="Swap / 连接"
-          value={
-            m
-              ? parts(node.swap_total > 0 ? pair(m.swap_used, node.swap_total) : "", `TCP ${m.tcp}`, `UDP ${m.udp}`)
-              : null
-          }
-        />
+        {/* A machine never connected has told nothing of itself: said once, not as "0 核" and "0 B". */}
+        <Fact label="配置" value={deployed(node) ? null : "首次上报后显示"} />
+        <Fact label="架构" value={parts(node.arch, node.virt !== "none" ? node.virt : "")} />
+        {/* In use and in all, as on the meters above; what it has, once it has gone. */}
+        <Fact label="Swap" value={node.swap_total > 0 ? (m ? pair(m.swap_used, node.swap_total) : bytes(node.swap_total)) : null} />
+        <Fact label="连接 / 进程" value={m ? parts(`TCP ${m.tcp}`, `UDP ${m.udp}`, `${m.procs} 进程`) : null} />
         <Fact label="主机名 / 地址" value={parts(node.hostname, node.ip)} />
       </Facts>
       <div className="min-w-0 space-y-6">
       <Facts title="流量">
-        <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
         <Fact
           label="本期流量"
           value={[
@@ -1003,12 +1040,13 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
                   reset.nextDate,
                   reset.days === 0 ? "今天" : reset.days !== null ? `剩 ${reset.days} 天` : null,
                 )}
+                {/* The hint is out of reach of a keyboard and a screen reader. */}
+                <span className="sr-only">（{resetTip}）</span>
               </span>
             ) : null
           }
         />
         <Fact label="累计流量" value={`↓ ${trafficBytes(node.total_rx, node.traffic_base)} · ↑ ${trafficBytes(node.total_tx, node.traffic_base)}`} />
-        <Fact label="延迟" value={pingNow} />
       </Facts>
       <Facts title={price ? "费用" : "到期"}>
         <Fact
@@ -1016,19 +1054,19 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           value={renewal.map((part, i) => (
             <span key={i}>
               {i > 0 && (part.text.startsWith("（") ? "" : renewal[i - 1].text.endsWith("）") ? "· " : " · ")}
-              <span className={`whitespace-nowrap ${part.tone ?? ""}`}>{part.text}</span>
+              <span className={`${WHOLE} ${part.tone ?? ""}`}>{part.text}</span>
             </span>
           ))}
         />
-        {/* Said when the term runs out today or has run out, rather than the
-            line going without a word: what is left of such a plan is nothing. */}
+        {/* A term that runs out today or has run out leaves nothing, and says
+            so in figures: the line above already says when. */}
         <Fact
           label="剩余价值"
           value={
             worth !== null ? (
               `${both(worth)} · 剩 ${days} 天`
             ) : price && days !== null && days <= 0 && node.price > 0 ? (
-              <span className={days < 0 ? "text-hot" : "text-warn"}>{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
+              <span className="text-muted-foreground">{both(0)}</span>
             ) : null
           }
         />
@@ -1042,20 +1080,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           <p className="break-words whitespace-pre-wrap">{node.remark}</p>
         </div>
       )}
-
-      <NodeCharts
-        nodeId={node.id}
-        online={node.online}
-        goneSeconds={goneSeconds}
-        memTotal={node.mem_total}
-        swapTotal={node.swap_total}
-        diskTotal={node.disk_total}
-        historyDays={historyDays}
-        tab={tab}
-        tabSwitched={tabSwitchedFor === node.id}
-        onTab={setTab}
-        areaRef={area}
-      />
     </div>
   )
 }

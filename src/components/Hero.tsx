@@ -1,13 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
-import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
-import { monthly, remaining, sum, type Rates } from "@/lib/cost"
+import { fillTurn, isFilling, onFill, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { cancelFrame, requestBeat } from "@/lib/beat"
+import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { money, pct, rate, trafficBytes } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { headlines } from "@/lib/trouble"
+import { cn, showList } from "@/lib/utils"
+import { awaited, wake, WATER } from "@/lib/wake"
 
 /** A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s. */
 /**
@@ -38,10 +41,10 @@ function useRoll(target: number, ms = 550): number {
       const value = from + (target - from) * (1 - (1 - k) ** 3)
       now.current = value
       setShown(value)
-      if (k < 1) frame = requestAnimationFrame(step)
+      if (k < 1) frame = requestBeat(step)
     }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
+    frame = requestBeat(step)
+    return () => cancelFrame(frame)
   }, [target, ms, still])
   return still ? target : shown
 }
@@ -60,124 +63,25 @@ function Figure({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/**
- * The fleet's throughput over the last two minutes, one point per push: in,
- * sky; out, terracotta. Both on one scale, so the two stay comparable.
- */
-/**
- * The line's points at one grain: pushes two seconds apart averaged into ten
- * seconds, beside the hub's minute buckets that fill what came before. At their
- * own grain the live pushes drew a jagged fringe at the right edge of an
- * otherwise smooth line.
- */
-const GRAIN = 10_000
-function evenGrain(history: { at: number; rx: number; tx: number }[]) {
-  const out: { at: number; rx: number; tx: number }[] = []
-  let bin: { key: number; at: number; rx: number; tx: number; n: number } | null = null
-  const flush = () => {
-    if (bin) out.push({ at: bin.at / bin.n, rx: bin.rx / bin.n, tx: bin.tx / bin.n })
-    bin = null
-  }
-  for (let i = 0; i < history.length; i++) {
-    const s = history[i]
-    const next = history[i + 1]
-    const prev = history[i - 1]
-    // A minute bucket (no neighbour within half a minute) stands on its own.
-    const coarse = (!prev || s.at - prev.at > 30_000) && (!next || next.at - s.at > 30_000)
-    if (coarse) {
-      flush()
-      out.push(s)
-      continue
-    }
-    const key = Math.floor(s.at / GRAIN)
-    if (bin && bin.key !== key) flush()
-    bin ??= { key, at: 0, rx: 0, tx: 0, n: 0 }
-    bin.at += s.at
-    bin.rx += s.rx
-    bin.tx += s.tx
-    bin.n++
-  }
-  flush()
-  return out
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100
-
-const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
-  const paths = useMemo(() => {
-    const history = evenGrain(series)
-    if (history.length < 2) return null
-    // 在固定十分钟时间轴上绘制；若窗口左缘之前已有采样点，在左缘线性插值，使曲线与左侧内边距齐平。
-    const end = history[history.length - 1].at
-    const start = end - SPEED_WINDOW
-    let before: (typeof history)[number] | null = null
-    const windowed: typeof history = []
-    for (const s of history) {
-      if (s.at <= start) before = s
-      else windowed.push(s)
-    }
-    if (before) {
-      if (before.at === start || !windowed.length) {
-        windowed.unshift(before)
-      } else {
-        const first = windowed[0]
-        const t = (start - before.at) / (first.at - before.at)
-        windowed.unshift({
-          at: start,
-          rx: before.rx + (first.rx - before.rx) * t,
-          tx: before.tx + (first.tx - before.tx) * t,
-        })
-      }
-    }
-    if (windowed.length < 2) return null
-    const top = Math.max(...windowed.flatMap((s) => [s.rx, s.tx]), 1)
-    type P = [number, number][]
-    const points = (pick: (s: { rx: number; tx: number }) => number): P =>
-      windowed.map((s) => [
-        round2(Math.max(0, Math.min(100, ((s.at - start) / SPEED_WINDOW) * 100))),
-        round2(37 - (pick(s) / top) * 32),
-      ])
-    // Through every point, as a Catmull-Rom spline turned to cubic Béziers,
-    // with each control point held within the band so the curve never dips
-    // below zero or overshoots the peak between two samples.
-    const curve = (p: P) => {
-      let d = `M${p[0][0]},${p[0][1]}`
-      for (let i = 0; i < p.length - 1; i++) {
-        const [p0, p1, p2, p3] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]]
-        const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1])
-        const c1y = round2(Math.min(hi, Math.max(lo, p1[1] + (p2[1] - p0[1]) / 6)))
-        const c2y = round2(Math.min(hi, Math.max(lo, p2[1] - (p3[1] - p1[1]) / 6)))
-        d += ` C${round2(p1[0] + (p2[0] - p0[0]) / 6)},${c1y} ${round2(p2[0] - (p3[0] - p1[0]) / 6)},${c2y} ${p2[0]},${p2[1]}`
-      }
-      return d
-    }
-    const rx = points((s) => s.rx), tx = points((s) => s.tx)
-    const rxCurve = curve(rx), txCurve = curve(tx)
-    return {
-      rxCurve,
-      txCurve,
-      rxArea: `${rxCurve} L100,39.5 L${rx[0][0]},39.5 Z`,
-      txArea: `${txCurve} L100,39.5 L${tx[0][0]},39.5 Z`,
-    }
-  }, [series])
-  // A line needs two points. The hub's history usually gives them at once; a
-  // hub without it, the second push, four seconds in. Until then a dotted
-  // level line says the line is being recorded.
-  if (!paths) {
+/** 上下行共用底线，沿用玻璃主题的实线与虚线。无采样的时段留空。 */
+const Wake = memo(function Wake({ series }: { series: ReturnType<typeof throughput> }) {
+  const line = useMemo(() => wake(series, SPEED_WINDOW), [series])
+  const waiting = awaited(line, isFilling())
+  if (!line || waiting) {
     return (
       <div className="mt-4">
         <div className="flex h-10 items-end sm:h-12">
           <div className="w-full border-t border-dashed border-muted-foreground/35" />
         </div>
-        <div className="mt-2 text-[11px]/none text-muted-foreground">正在记录最近十分钟的网速…</div>
+        <div className="mt-2 text-[11px]/none text-muted-foreground">{waiting ? "正在读取最近十分钟的网速…" : "正在记录网速…"}</div>
       </div>
     )
   }
   return (
     <div className="mt-4">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="block h-10 w-full sm:h-12" aria-hidden>
+      <svg viewBox="0 0 100 54" preserveAspectRatio="none" className="keep-colors block h-10 w-full sm:h-12" aria-hidden>
         <defs>
-          <linearGradient id="wake-rx" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="wake-rx" x1="0" y1="1" x2="0" y2="0">
             <stop offset="0" stopColor="var(--rx)" stopOpacity="0.26" />
             <stop offset="1" stopColor="var(--rx)" stopOpacity="0" />
           </linearGradient>
@@ -186,11 +90,16 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
             <stop offset="1" stopColor="var(--tx)" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <path d={paths.rxArea} fill="url(#wake-rx)" />
-        <path d={paths.txArea} fill="url(#wake-tx)" />
-        <line x1="0" y1="39.5" x2="100" y2="39.5" stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
-        <path d={paths.txCurve} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+        <line x1="0" y1={WATER} x2="100" y2={WATER} stroke="var(--border)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        {line.gaps.map(([from, to]) => (
+          <line key={from} x1={from} x2={to} y1={WATER} y2={WATER} stroke="var(--muted-foreground)" strokeDasharray="2 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        ))}
+        <g transform={`translate(0 ${2 * WATER}) scale(1 -1)`}>
+          <path d={line.down.area} fill="url(#wake-rx)" />
+          <path d={line.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+        </g>
+        <path d={line.up.area} fill="url(#wake-tx)" />
+        <path d={line.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-2 flex items-center justify-between gap-2 text-[11px]/none text-muted-foreground">
         <span>十分钟前</span>
@@ -251,8 +160,10 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   // Mixed providers have no shared base. Keep the existing 1024 display for their sum.
   const trafficBase = nodes.every((n) => n.traffic_base === 1000) ? 1000 : 1024
   // Summed once, for the live figures and for the line beneath them.
+  useSyncExternalStore(onFill, fillTurn)
   const history = throughput(nodes.map((n) => n.id))
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
+  const alerts = headlines(nodes)
   const busiest = online.reduce<Node | null>(
     (top, n) => (n.metrics && (!top || n.metrics.cpu > top.metrics!.cpu) ? n : top),
     null,
@@ -282,7 +193,6 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
-  const usd = rates.cny.USD
   const missing = [...new Set([...spend.missing, ...left.missing])]
 
   return (
@@ -300,6 +210,23 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
             {offline.length > 0 && <span className="text-hot"> · {offline.length} 台离线</span>}
           </span>
         </span>
+        {alerts.slice(0, 3).map(({ node, found }) => (
+          <button
+            key={node.id}
+            type="button"
+            className="glass-pill tap inline-flex min-h-8 min-w-0 max-w-full flex-wrap items-center gap-x-1.5 rounded-full px-3 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            onClick={() => onOpen?.(node.id)}
+            onPointerEnter={onPrefetch}
+          >
+            <span className="min-w-0 max-w-full truncate font-medium text-foreground">{node.name}</span>
+            {found.map(({ text, tone }) => (
+              <span key={text} className={tone === "hot" ? "text-hot" : "text-warn"}>{text}</span>
+            ))}
+          </button>
+        ))}
+        {alerts.length > 3 && (
+          <button type="button" onClick={showList} className="tap text-xs underline-offset-4 hover:underline">另有 {alerts.length - 3} 台需关注</button>
+        )}
         {busiest?.metrics && (
           <span className="glass-pill inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-3 text-xs">
             <span className="shrink-0 text-muted-foreground">CPU 峰值</span>
@@ -406,7 +333,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       {cost && (spend.count > 0 || left.count > 0) && (
         <p className="tnum text-[11px] text-muted-foreground/90">
-          汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
+          {rateLine(rates)}
           {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
         </p>
       )}
